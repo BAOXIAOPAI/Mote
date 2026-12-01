@@ -1,0 +1,826 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+  "AI settings": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "AI 设置"
+        }
+      }
+    }
+  },
+  "Stop": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "停止"
+        }
+      }
+    }
+  },
+  "Configure…": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "配置…"
+        }
+      }
+    }
+  },
+  "Model ID from your provider": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "服务商提供的模型名称"
+        }
+      }
+    }
+  },
+  "API key": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "API 密钥"
+        }
+      }
+    }
+  },
+  "API base URL": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "API 地址"
+        }
+      }
+    }
+  },
+  "Model": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "模型"
+        }
+      }
+    }
+  },
+  "Test Connection": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "测试连接"
+        }
+      }
+    }
+  },
+  "Save": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "保存"
+        }
+      }
+    }
+  },
+  "Unsaved changes": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "更改尚未保存"
+        }
+      }
+    }
+  },
+  "Connection test stopped.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "已停止测试。"
+        }
+      }
+    }
+  },
+  "Testing connection…": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "正在测试连接…"
+        }
+      }
+    }
+  },
+  "Stop Test": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "停止测试"
+        }
+      }
+    }
+  },
+  "Connection successful. Save to use these settings.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "连接成功，保存后即可使用。"
+        }
+      }
+    }
+  },
+  "Use your provider’s API base URL, usually ending in /v1. Local services are also supported.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "填写服务商的 API 地址，通常以 /v1 结尾，也支持本地服务。"
+        }
+      }
+    }
+  },
+  "Saved in macOS Keychain. Clear this field and save to remove the key. Local services may leave it empty.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "密钥保存在 macOS 钥匙串。清空并保存可移除密钥，本地服务可留空。"
+        }
+      }
+    }
+  },
+  "Could not read the API key from Keychain. Unlock your Keychain and reopen AI settings.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "无法读取密钥，请解锁钥匙串并重新打开 AI 设置。"
+        }
+      }
+    }
+  },
+  "Could not save the API key to Keychain. Your settings have not been saved.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "无法将密钥存入钥匙串，设置尚未保存。"
+        }
+      }
+    }
+  },
+  "Configure the AI service URL, model, and API key in Settings first.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "请先在 AI 设置中填写服务地址、模型和密钥。"
+        }
+      }
+    }
+  },
+  "Use an HTTPS API URL. HTTP is only supported for localhost.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "请使用 HTTPS API 地址，HTTP 仅支持本机服务。"
+        }
+      }
+    }
+  },
+  "The AI service rejected the API key. Check your AI settings.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "AI 服务拒绝了密钥，请检查 AI 设置。"
+        }
+      }
+    }
+  },
+  "The AI service rate limit or quota was reached. Try again later.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "AI 服务限流或额度不足，请稍后重试或检查额度。"
+        }
+      }
+    }
+  },
+  "The AI request timed out. Please try again.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "AI 请求超时，请重试。"
+        }
+      }
+    }
+  },
+  "The AI service could not complete the request. Check the URL and model, then retry.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "AI 服务无法完成请求，请检查地址和模型后重试。"
+        }
+      }
+    }
+  },
+  "Could not connect to the AI service. Check your connection and settings.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "无法连接 AI 服务，请检查网络和设置。"
+        }
+      }
+    }
+  },
+    "Auto" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "自动检测" }
+        }
+      }
+    },
+    "English" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "英语" }
+        }
+      }
+    },
+    "Chinese (Simplified)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "简体中文" }
+        }
+      }
+    },
+    "Chinese (Traditional)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "繁体中文" }
+        }
+      }
+    },
+    "Japanese" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "日语" }
+        }
+      }
+    },
+    "Korean" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "韩语" }
+        }
+      }
+    },
+    "French" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "法语" }
+        }
+      }
+    },
+    "German" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "德语" }
+        }
+      }
+    },
+    "Spanish" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "西班牙语" }
+        }
+      }
+    },
+    "Portuguese" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "葡萄牙语" }
+        }
+      }
+    },
+    "Italian" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "意大利语" }
+        }
+      }
+    },
+    "Russian" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "俄语" }
+        }
+      }
+    },
+    "Arabic" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "阿拉伯语" }
+        }
+      }
+    },
+    "Hindi" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "印地语" }
+        }
+      }
+    },
+    "Thai" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "泰语" }
+        }
+      }
+    },
+    "Vietnamese" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "越南语" }
+        }
+      }
+    },
+    "Indonesian" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "印尼语" }
+        }
+      }
+    },
+    "Turkish" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "土耳其语" }
+        }
+      }
+    },
+    "Polish" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "波兰语" }
+        }
+      }
+    },
+    "Dutch" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "荷兰语" }
+        }
+      }
+    },
+    "Ukrainian" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "乌克兰语" }
+        }
+      }
+    },
+    "Translate" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "翻译" }
+        }
+      }
+    },
+    "History" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "历史" }
+        }
+      }
+    },
+    "Settings" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "设置" }
+        }
+      }
+    },
+    "Search history…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "搜索历史…" }
+        }
+      }
+    },
+    "No History" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "暂无历史记录" }
+        }
+      }
+    },
+    "No Results" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "无搜索结果" }
+        }
+      }
+    },
+    "Clear All" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "清空全部" }
+        }
+      }
+    },
+    "Favorite" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "收藏" }
+        }
+      }
+    },
+    "Unfavorite" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "取消收藏" }
+        }
+      }
+    },
+    "%lld records" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "%lld records" }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "%lld 条记录" }
+        }
+      }
+    },
+    "Settings…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "设置…" }
+        }
+      }
+    },
+    "About LightAIBar" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "关于 LightAIBar" }
+        }
+      }
+    },
+    "Quit LightAIBar" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "退出 LightAIBar" }
+        }
+      }
+    },
+    "Launch at Login" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "登录时启动" }
+        }
+      }
+    },
+    "Toggle Translator" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "打开或关闭翻译窗口" }
+        }
+      }
+    },
+    "Request timeout" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "请求超时" }
+        }
+      }
+    },
+    "seconds" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "秒" }
+        }
+      }
+    },
+    "Translations try enabled engines top-to-bottom; drag to reorder." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "翻译时按列表从上到下依次尝试已启用的引擎，拖拽即可调整顺序。" }
+        }
+      }
+    },
+    "Apple translation engine is not available." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "Apple 翻译引擎不可用。" }
+        }
+      }
+    },
+    "Translation request timed out." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "翻译请求超时。" }
+        }
+      }
+    },
+    "API Key not configured. Please check Settings." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "未配置 API Key，请在设置中配置。" }
+        }
+      }
+    },
+    "API Key is invalid. Please check Settings." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "API Key 无效，请检查设置。" }
+        }
+      }
+    },
+    "API quota exhausted." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "API 调用次数已达上限。" }
+        }
+      }
+    },
+    "All translation engines failed." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "所有翻译引擎均失败。" }
+        }
+      }
+    },
+    "Network error. Please check your connection." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "网络错误，请检查网络连接。" }
+        }
+      }
+    },
+    "Failed to parse translation response." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "解析翻译结果失败。" }
+        }
+      }
+    },
+    "Unsupported language pair." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "不支持的语言对。" }
+        }
+      }
+    },
+    "Language pack not installed." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "语言包未安装。" }
+        }
+      }
+    },
+    "Language pack not installed: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "语言包未安装：%@" }
+        }
+      }
+    },
+    "Just now" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "刚刚" }
+        }
+      }
+    },
+    "Enter text" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "输入文本" }
+        }
+      }
+    },
+    "Go to download →" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "前往下载 →" }
+        }
+      }
+    },
+    "Pin panel (keep open until manually closed)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "钉住窗口（保持显示直到手动关闭）" }
+        }
+      }
+    },
+    "Unpin panel (allow auto-close)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "取消钉住（允许自动关闭）" }
+        }
+      }
+    },
+    "The translation still contains non-English text. Check the languages and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "翻译结果仍含有非英文文字，请检查翻译语言后重试。" }
+        }
+      }
+    },
+    "Enter a question of up to 4,000 characters." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "请输入问题，每次最多 4,000 字。" }
+        }
+      }
+    },
+    "The AI service did not return a complete answer. Try again or check the model setting." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "AI 服务没有返回完整回答，请重试或检查模型设置。" }
+        }
+      }
+    },
+    "The answer reached the length limit and was cut off." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "回答达到长度上限，已被截断。" }
+        }
+      }
+    },
+    "API Settings" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "API 设置" }
+        }
+      }
+    },
+    "New Chat" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "新对话" }
+        }
+      }
+    },
+    "Copy Answer" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "复制回答" }
+        }
+      }
+    },
+    "Conversation" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "对话内容" }
+        }
+      }
+    },
+    "Question" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "输入问题" }
+        }
+      }
+    },
+    "Send" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "发送" }
+        }
+      }
+    },
+    "Return to send · Shift-Return for a new line" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "回车发送 · Shift+回车换行" }
+        }
+      }
+    },
+    "Contacting the AI service…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "正在请求 AI 服务…" }
+        }
+      }
+    },
+    "Follow-ups include up to the last 6 rounds · New Chat starts over" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "追问最多附带最近 6 轮对话 · 点「新对话」重新开始" }
+        }
+      }
+    },
+    "Ask anything" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "随手问一句" }
+        }
+      }
+    },
+    "Explain a concept, rewrite a sentence, or ask a follow-up." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "解释一个概念、改写一句话，或接着追问。" }
+        }
+      }
+    },
+    "Your question and recent messages go to the AI service you configured. The conversation stays in memory until you quit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "问题和最近的对话会发送给你配置的 AI 服务。对话只保存在内存中，退出应用后清空。" }
+        }
+      }
+    },
+    "You" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "你" }
+        }
+      }
+    },
+    "Thinking…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "正在思考…" }
+        }
+      }
+    },
+    "Connect a cloud service that supports the Chat Completions API. It answers in Chat; Translate keeps using the translation engines." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "连接兼容 Chat Completions 接口的云端服务，用于快问对话。翻译仍使用原有的翻译引擎。" }
+        }
+      }
+    },
+    "Chat sends your question and recent messages. Test Connection sends only a fixed sample." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "快问会发送你的问题和最近的对话。测试连接只发送固定示例。" }
+        }
+      }
+    },
+    "Saved. Open Chat to start a conversation." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "已保存，前往「快问」开始对话。" }
+        }
+      }
+    },
+    "Delete" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "删除" }
+        }
+      }
+    },
+    "Chat" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "快问" }
+        }
+      }
+    },
+    "Toggle Panel" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "打开或关闭窗口" }
+        }
+      }
+    },
+    "Clear" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "清空" }
+        }
+      }
+    },
+    "Swap languages" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "交换语言" }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

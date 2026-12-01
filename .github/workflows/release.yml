@@ -1,0 +1,212 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Semver version without leading v (e.g. 1.0.0 or 1.0.0-beta.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate version input
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          semver_regex='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*)|([0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))(\.((0|[1-9][0-9]*)|([0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)))*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ ! "$VERSION" =~ $semver_regex ]]; then
+            echo "::error::Invalid semver: '$VERSION'. Expected '1.2.3' or '1.2.3-beta.1' (no v prefix)."
+            exit 1
+          fi
+
+  metadata:
+    needs: validate
+    runs-on: macos-26
+    timeout-minutes: 10
+    outputs:
+      app_name: ${{ steps.project.outputs.app_name }}
+      matrix: ${{ steps.project.outputs.matrix }}
+      platform_name: ${{ steps.project.outputs.platform_name }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: '26.4.1'
+
+      - name: Read project metadata
+        id: project
+        run: |
+          set -euo pipefail
+          settings=$(xcodebuild \
+            -project LightAIBar.xcodeproj \
+            -scheme LightAIBar \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -showBuildSettings)
+
+          read_setting() {
+            awk -F ' = ' -v key="$1" '
+              {
+                name = $1
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
+                if (name == key) {
+                  print $2
+                  exit
+                }
+              }
+            ' <<< "$settings"
+          }
+
+          app_name=$(read_setting PRODUCT_NAME)
+          arch=$(read_setting ARCHS)
+          min_macos=$(read_setting MACOSX_DEPLOYMENT_TARGET)
+          platforms=$(read_setting SUPPORTED_PLATFORMS)
+
+          if [[ -z "$app_name" || -z "$arch" || -z "$min_macos" ]]; then
+            echo "::error::Unable to read release metadata from Xcode build settings."
+            exit 1
+          fi
+          if [[ "$platforms" != "macosx" || "$arch" != "arm64" ]]; then
+            echo "::error::Release workflow only supports the configured macOS arm64 target; got platforms='$platforms', arch='$arch'."
+            exit 1
+          fi
+
+          echo "app_name=$app_name" >> "$GITHUB_OUTPUT"
+          echo "platform_name=macOS" >> "$GITHUB_OUTPUT"
+          echo "matrix={\"include\":[{\"arch\":\"$arch\",\"min_macos\":\"$min_macos\",\"runner\":\"macos-26\"}]}" >> "$GITHUB_OUTPUT"
+
+  create-release:
+    needs: metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create draft release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP_NAME: ${{ needs.metadata.outputs.app_name }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          prerelease=()
+          if [[ "${VERSION%%+*}" == *-* ]]; then
+            prerelease+=(--prerelease)
+          fi
+          gh release create "$tag" \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "$APP_NAME $tag" \
+            --notes "Pending release notes." \
+            "${prerelease[@]}"
+
+  build:
+    needs:
+      - metadata
+      - create-release
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.metadata.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: '26.4.1'
+
+      - name: Build LightAIBar.app
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project LightAIBar.xcodeproj \
+            -scheme LightAIBar \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build \
+            ARCHS="$ARCH" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            build
+
+      - name: Package as DMG
+        env:
+          APP_NAME: ${{ needs.metadata.outputs.app_name }}
+          ARCH: ${{ matrix.arch }}
+          MIN_MACOS: ${{ matrix.min_macos }}
+          PLATFORM_NAME: ${{ needs.metadata.outputs.platform_name }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          min_compact="$MIN_MACOS"
+          min_compact="${min_compact%.0}"
+          dmg_name="${APP_NAME}_${PLATFORM_NAME}${min_compact}_${ARCH}_${VERSION}.dmg"
+
+          app_path="build/Build/Products/Release/${APP_NAME}.app"
+          if [ ! -d "$app_path" ]; then
+            echo "::error::Built .app not found at $app_path"
+            exit 1
+          fi
+
+          staging=$(mktemp -d)
+          cp -R "$app_path" "$staging/"
+          ln -s /Applications "$staging/Applications"
+
+          hdiutil create \
+            -volname "$APP_NAME" \
+            -srcfolder "$staging" \
+            -ov \
+            -format UDZO \
+            "$dmg_name"
+
+          ls -lh "$dmg_name"
+          echo "DMG_NAME=$dmg_name" >> "$GITHUB_ENV"
+
+      - name: Upload DMG to release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          gh release upload "$tag" "$DMG_NAME" --clobber
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          gh release edit "$tag" --draft=false
