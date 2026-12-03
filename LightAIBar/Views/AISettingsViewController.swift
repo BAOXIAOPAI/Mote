@@ -1,19 +1,65 @@
 import AppKit
+import Combine
 
-/// A separate window keeps the everyday 340-point panel compact.
 @MainActor
-final class AISettingsViewController: NSViewController, NSWindowDelegate, NSTextFieldDelegate {
+final class AISettingsViewController: NSViewController, NSWindowDelegate, NSTextFieldDelegate, NSTextViewDelegate {
     private static var windowController: NSWindowController?
 
-    private let settings = AISettings.shared
+    private let settings: AISettings
+
+    init(settings: AISettings = .shared) {
+        self.settings = settings
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        settings = .shared
+        super.init(coder: coder)
+    }
+    private let profilePopup = NSPopUpButton()
+    private let presetPopup = NSPopUpButton()
+    private let exactURL = NSButton(checkboxWithTitle: String(localized: "Use the URL exactly as entered"), target: nil, action: nil)
+    private var credentialAddress: String?
     private let endpointField = NSTextField()
+    private let endpointPreview = NSTextField(wrappingLabelWithString: "")
     private let modelField = NSTextField()
+    private let modelPopup = NSPopUpButton()
     private let apiKeyField = NSSecureTextField()
+    private let removeKeyButton = NSButton(checkboxWithTitle: String(localized: "Remove saved key"), target: nil, action: nil)
+    private let authPopup = NSPopUpButton()
+    private let headersView = NSTextView()
+    private let allowHTTPButton = NSButton(checkboxWithTitle: String(localized: "Allow plain HTTP for this service"), target: nil, action: nil)
+    private let streamingButton = NSButton(checkboxWithTitle: String(localized: "Stream answers as they arrive"), target: nil, action: nil)
+    private let tokenLimitPopup = NSPopUpButton()
+    private let tokenLimitField = NSTextField()
+    private let systemRolePopup = NSPopUpButton()
+    private let timeoutField = NSTextField()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     private var testButton: NSButton!
+    private var modelsButton: NSButton!
     private var testTask: Task<Void, Never>?
+    private var modelsTask: Task<Void, Never>?
     private var apiKeyWasEdited = false
-    private var loadedAPIKey: String?
+    private var apiKeyEditOrigin: String?
+    private var isLoadingProfile = false
+    private var isDirty = false
+    private var editingProfileID: UUID?
+    private var isUpdatingSettings = false
+    private var settingsSubscription: AnyCancellable?
+
+    private let presets: [(String, String, AIAuthentication)] = [
+        ("Custom", "", .bearer),
+        ("OpenAI", "https://api.openai.com/v1", .bearer),
+        ("DeepSeek", "https://api.deepseek.com", .bearer),
+        ("OpenRouter", "https://openrouter.ai/api/v1", .bearer),
+        ("Gemini OpenAI compatible", "https://generativelanguage.googleapis.com/v1beta/openai", .bearer),
+        ("Azure OpenAI v1", "https://YOUR-RESOURCE.openai.azure.com/openai/v1", .apiKey),
+        ("阿里云百炼 · 北京", "https://dashscope.aliyuncs.com/compatible-mode/v1", .bearer),
+        ("硅基流动 · 中国", "https://api.siliconflow.cn/v1", .bearer),
+        ("火山方舟 · 北京", "https://ark.cn-beijing.volces.com/api/v3", .bearer),
+        ("Ollama", "http://localhost:11434/v1", .none),
+        ("LM Studio", "http://localhost:1234/v1", .none),
+    ]
 
     static func show() {
         if let existing = windowController?.window {
@@ -24,7 +70,8 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         let controller = AISettingsViewController()
         let window = NSWindow(contentViewController: controller)
         window.title = String(localized: "AI settings")
-        window.styleMask = [.titled, .closable]
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.contentMinSize = NSSize(width: 520, height: 390)
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.level = .floating
@@ -36,59 +83,142 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
     }
 
     override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 466))
+        view = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 650))
         buildLayout()
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        endpointField.stringValue = settings.baseURL
-        modelField.stringValue = settings.model
-        do {
-            let key = try settings.loadAPIKey()
-            loadedAPIKey = key
-            apiKeyField.stringValue = key
-        } catch {
-            setStatus(error.localizedDescription, isError: true)
-        }
+        loadActiveProfile()
+        settingsSubscription = NotificationCenter.default.publisher(for: AISettings.didChangeNotification)
+            .sink { [weak self] notification in
+                guard let self, let source = notification.object as? AISettings,
+                      source === self.settings, !self.isUpdatingSettings else { return }
+                // A draft stays attached to the profile shown in this window,
+                // even when the chat picker selects another active profile.
+                if self.isDirty, self.settings.profiles.contains(where: { $0.id == self.editingProfileID }) {
+                    self.populateProfiles()
+                } else {
+                    self.cancelTasks()
+                    self.loadActiveProfile()
+                }
+            }
     }
 
     private func buildLayout() {
+        let description = hint(String(localized: "Use an OpenAI-compatible Chat Completions service. Chat uses the selected profile. Translate keeps its existing engines."))
+        profilePopup.target = self
+        profilePopup.action = #selector(selectProfile)
+        let addProfile = NSButton(title: "+", target: self, action: #selector(addProfile))
+        let removeProfile = NSButton(title: "−", target: self, action: #selector(removeProfile))
+        addProfile.setAccessibilityLabel(String(localized: "New AI profile"))
+        removeProfile.setAccessibilityLabel(String(localized: "Delete this profile?"))
+        for button in [addProfile, removeProfile] { button.bezelStyle = .rounded }
+        let profiles = NSStackView(views: [profilePopup, addProfile, removeProfile, presetPopup])
+        profiles.orientation = .horizontal
+        profiles.spacing = 6
+
+        exactURL.target = self
+        exactURL.action = #selector(markDirty)
+        for (name, _, _) in presets { presetPopup.addItem(withTitle: name) }
+        presetPopup.target = self
+        presetPopup.action = #selector(applyPreset(_:))
+
         endpointField.placeholderString = "https://api.example.com/v1"
-        modelField.placeholderString = String(localized: "Model ID from your provider")
-        apiKeyField.placeholderString = String(localized: "API key")
-        for field in [endpointField, modelField, apiKeyField] {
+        modelField.placeholderString = String(localized: "Model ID or deployment name")
+        apiKeyField.placeholderString = String(localized: "Enter a new key to replace the saved key")
+        for field in [endpointField, modelField, apiKeyField, tokenLimitField, timeoutField] {
             field.delegate = self
             field.font = .systemFont(ofSize: NSFont.systemFontSize)
             field.translatesAutoresizingMaskIntoConstraints = false
             field.heightAnchor.constraint(equalToConstant: 26).isActive = true
             field.cell?.isScrollable = true
         }
-        let description = hint(String(localized: "Connect a cloud service that supports the Chat Completions API. It answers in Chat; Translate keeps using the translation engines."))
-        let endpointHint = hint(String(localized: "Use your provider’s API base URL, usually ending in /v1. Local services are also supported."))
-        let keyHint = hint(String(localized: "Saved in macOS Keychain. Clear this field and save to remove the key. Local services may leave it empty."))
-        let privacyHint = hint(String(localized: "Chat sends your question and recent messages. Test Connection sends only a fixed sample."))
+        endpointPreview.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        endpointPreview.textColor = .secondaryLabelColor
+        endpointPreview.maximumNumberOfLines = 2
+        endpointPreview.translatesAutoresizingMaskIntoConstraints = false
+        endpointPreview.preferredMaxLayoutWidth = 500
+        endpointField.target = self
+        endpointField.action = #selector(endpointChanged)
+        removeKeyButton.target = self
+        removeKeyButton.action = #selector(markDirty)
 
-        let stack = NSStackView(views: [
-            description,
-            fieldGroup(title: String(localized: "API base URL"), field: endpointField, note: endpointHint),
-            fieldGroup(title: String(localized: "Model"), field: modelField),
-            fieldGroup(title: String(localized: "API key"), field: apiKeyField, note: keyHint),
-            privacyHint,
+        let endpointGroup = fieldGroup(title: String(localized: "API base URL or complete Chat Completions URL"),
+                                       field: endpointField, note: endpointPreview)
+        modelPopup.target = self
+        modelPopup.action = #selector(selectModel(_:))
+        modelPopup.isHidden = true
+        modelsButton = NSButton(title: String(localized: "Fetch models"), target: self, action: #selector(fetchModels))
+        modelsButton.bezelStyle = .rounded
+        let modelRow = NSStackView(views: [modelField, modelsButton, modelPopup])
+        modelRow.orientation = .horizontal
+        modelRow.alignment = .centerY
+        modelRow.spacing = 6
+        modelField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        authPopup.addItems(withTitles: [String(localized: "Bearer token"), String(localized: "api-key header"), String(localized: "No authentication")])
+        authPopup.item(at: 0)?.representedObject = AIAuthentication.bearer.rawValue
+        authPopup.item(at: 1)?.representedObject = AIAuthentication.apiKey.rawValue
+        authPopup.item(at: 2)?.representedObject = AIAuthentication.none.rawValue
+        authPopup.target = self
+        authPopup.action = #selector(markDirty)
+
+        headersView.font = .systemFont(ofSize: NSFont.systemFontSize)
+        headersView.isRichText = false
+        headersView.isAutomaticQuoteSubstitutionEnabled = false
+        headersView.isAutomaticDashSubstitutionEnabled = false
+        headersView.delegate = self
+        let headersScroll = NSScrollView()
+        headersView.isVerticallyResizable = true
+        headersView.autoresizingMask = [.width]
+        headersView.textContainer?.widthTracksTextView = true
+        headersScroll.documentView = headersView
+        headersScroll.hasVerticalScroller = true
+        headersScroll.borderType = .bezelBorder
+        headersScroll.translatesAutoresizingMaskIntoConstraints = false
+        headersScroll.heightAnchor.constraint(equalToConstant: 56).isActive = true
+        let headersGroup = fieldGroup(title: String(localized: "Additional headers (one per line, Name: Value)"),
+                                      field: headersScroll)
+
+        allowHTTPButton.target = self
+        allowHTTPButton.action = #selector(markDirty)
+        streamingButton.target = self
+        streamingButton.action = #selector(markDirty)
+
+        tokenLimitPopup.addItems(withTitles: [String(localized: "No output limit"), "max_completion_tokens", "max_tokens"])
+        tokenLimitPopup.item(at: 0)?.representedObject = "none"
+        tokenLimitPopup.item(at: 1)?.representedObject = AITokenLimitField.maxCompletionTokens.rawValue
+        tokenLimitPopup.item(at: 2)?.representedObject = AITokenLimitField.maxTokens.rawValue
+        tokenLimitPopup.target = self
+        tokenLimitPopup.action = #selector(markDirty)
+        tokenLimitField.placeholderString = String(localized: "Optional")
+        let tokenRow = NSStackView(views: [tokenLimitPopup, tokenLimitField])
+        tokenRow.orientation = .horizontal
+        tokenRow.spacing = 8
+        tokenLimitField.widthAnchor.constraint(equalToConstant: 100).isActive = true
+
+        systemRolePopup.addItems(withTitles: ["system", "developer", String(localized: "Omit instructions")])
+        systemRolePopup.item(at: 0)?.representedObject = AISystemRole.system.rawValue
+        systemRolePopup.item(at: 1)?.representedObject = AISystemRole.developer.rawValue
+        systemRolePopup.item(at: 2)?.representedObject = AISystemRole.none.rawValue
+        systemRolePopup.target = self
+        systemRolePopup.action = #selector(markDirty)
+        timeoutField.placeholderString = "120"
+        let advancedRow = NSStackView(views: [
+            fieldGroup(title: String(localized: "Instructions role"), field: systemRolePopup),
+            fieldGroup(title: String(localized: "Timeout in seconds"), field: timeoutField),
         ])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 16
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
-        for child in stack.arrangedSubviews {
-            child.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
+        advancedRow.orientation = .horizontal
+        advancedRow.distribution = .fillEqually
+        advancedRow.spacing = 16
 
+        let keyHint = hint(String(localized: "Stored in Keychain per service origin. The saved value is never displayed here."))
+        let statusLabel = self.statusLabel
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         statusLabel.maximumNumberOfLines = 3
+        statusLabel.preferredMaxLayoutWidth = 500
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(statusLabel)
 
         testButton = NSButton(title: String(localized: "Test Connection"), target: self, action: #selector(testConnection))
         testButton.bezelStyle = .rounded
@@ -98,23 +228,64 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         let buttons = NSStackView(views: [testButton, saveButton])
         buttons.orientation = .horizontal
         buttons.spacing = 8
-        buttons.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(buttons)
 
+        let stack = NSStackView(views: [
+            description,
+            profiles,
+            endpointGroup,
+            exactURL,
+            fieldGroup(title: String(localized: "Model"), field: modelRow),
+            fieldGroup(title: String(localized: "API key"), field: apiKeyField, note: keyHint),
+            removeKeyButton,
+            fieldGroup(title: String(localized: "Authentication"), field: authPopup),
+            headersGroup,
+            allowHTTPButton,
+            streamingButton,
+            fieldGroup(title: String(localized: "Output token limit"), field: tokenRow),
+            advancedRow,
+
+        ])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 11
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+        let document = FlippedDocumentView()
+        document.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = document
+        document.addSubview(stack)
+        let footer = NSStackView(views: [statusLabel, buttons])
+        footer.orientation = .vertical
+        footer.alignment = .leading
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(footer)
+        for child in stack.arrangedSubviews { child.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-            statusLabel.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 16),
-            statusLabel.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
-            statusLabel.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
-            statusLabel.bottomAnchor.constraint(lessThanOrEqualTo: buttons.topAnchor, constant: -10),
-            buttons.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
-            buttons.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -18),
+            scroll.topAnchor.constraint(equalTo: view.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -8),
+            document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            stack.topAnchor.constraint(equalTo: document.topAnchor, constant: 16),
+            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -20),
+            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -12),
+            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            footer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
+            statusLabel.widthAnchor.constraint(equalTo: footer.widthAnchor),
+            modelField.widthAnchor.constraint(greaterThanOrEqualToConstant: 160),
+            modelPopup.widthAnchor.constraint(lessThanOrEqualToConstant: 180),
+            profilePopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 220),
         ])
     }
 
-    private func fieldGroup(title: String, field: NSTextField, note: NSView? = nil) -> NSView {
+    private func fieldGroup(title: String, field: NSView, note: NSView? = nil) -> NSView {
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
         var children: [NSView] = [label, field]
@@ -122,7 +293,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         let stack = NSStackView(views: children)
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 5
+        stack.spacing = 4
         stack.translatesAutoresizingMaskIntoConstraints = false
         field.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         if let note { note.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
@@ -134,52 +305,270 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         label.textColor = .secondaryLabelColor
         label.maximumNumberOfLines = 0
-        label.preferredMaxLayoutWidth = 452
+        label.preferredMaxLayoutWidth = 510
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }
 
+    private func loadActiveProfile() {
+        isLoadingProfile = true
+        let profile = settings.profiles.first(where: { $0.id == settings.activeProfileID }) ?? settings.profiles[0]
+        editingProfileID = profile.id
+        presetPopup.selectItem(at: 0)
+        modelPopup.isHidden = true
+        modelPopup.removeAllItems()
+        setStatus("")
+        exactURL.state = profile.useExactURL == true ? .on : .off
+        endpointField.stringValue = profile.baseURL
+        modelField.stringValue = profile.model
+        allowHTTPButton.state = profile.allowsInsecureHTTP ? .on : .off
+        streamingButton.state = profile.streaming ? .on : .off
+        selectPopup(authPopup, value: profile.authentication.rawValue)
+        let tokenValue = profile.maxOutputTokens.map(String.init) ?? ""
+        tokenLimitField.stringValue = tokenValue
+        selectPopup(tokenLimitPopup, value: profile.maxOutputTokens == nil ? "none" : profile.tokenLimitField.rawValue)
+        selectPopup(systemRolePopup, value: profile.systemRole.rawValue)
+        timeoutField.stringValue = String(profile.timeoutInterval)
+        apiKeyField.stringValue = ""
+        apiKeyWasEdited = false
+        apiKeyEditOrigin = nil
+        removeKeyButton.state = .off
+        headersView.string = ""
+        apiKeyField.placeholderString = String(localized: "Enter API key")
+        removeKeyButton.isEnabled = false
+        credentialAddress = nil
+        refreshCredentials()
+        tokenLimitField.isEnabled = profile.maxOutputTokens != nil
+        populateProfiles()
+        updatePreview()
+        isDirty = false
+        isLoadingProfile = false
+    }
+
+    private func populateProfiles() {
+        profilePopup.removeAllItems()
+        for profile in settings.profiles {
+            profilePopup.addItem(withTitle: profile.name)
+            profilePopup.lastItem?.representedObject = profile.id.uuidString
+        }
+        if let item = profilePopup.itemArray.first(where: { ($0.representedObject as? String) == editingProfileID?.uuidString }) {
+            profilePopup.select(item)
+        }
+    }
+
+    private func selectPopup(_ popup: NSPopUpButton, value: String) {
+        if let item = popup.itemArray.first(where: { ($0.representedObject as? String) == value }) {
+            popup.select(item)
+        }
+    }
+
+    private func selectedValue<T: RawRepresentable>(_ popup: NSPopUpButton, as type: T.Type) -> T? where T.RawValue == String {
+        guard let rawValue = popup.selectedItem?.representedObject as? String else { return nil }
+        return T(rawValue: rawValue)
+    }
+
     func controlTextDidChange(_ notification: Notification) {
-        if notification.object as? NSSecureTextField === apiKeyField { apiKeyWasEdited = true }
-        cancelTest()
+        if notification.object as? NSTextField === endpointField {
+            discardCredentialsForChangedOrigin()
+            modelPopup.isHidden = true
+        }
+        if notification.object as? NSSecureTextField === apiKeyField {
+            apiKeyWasEdited = true
+            apiKeyEditOrigin = endpointField.stringValue
+        }
+        markDirty()
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        if notification.object as? NSTextField === endpointField { refreshCredentials() }
+    }
+
+    func textDidChange(_ notification: Notification) {
+        guard !isLoadingProfile else { return }
+        credentialAddress = endpointField.stringValue
+        markDirty()
+    }
+
+    @objc private func markDirty() {
+        guard !isLoadingProfile else { return }
+        isDirty = true
+        cancelTasks()
+        updatePreview()
         setStatus(String(localized: "Unsaved changes"))
+        tokenLimitField.isEnabled = tokenLimitPopup.indexOfSelectedItem > 0
+    }
+
+    @objc private func endpointChanged() {
+        discardCredentialsForChangedOrigin()
+        markDirty()
+        refreshCredentials()
+    }
+
+    private func discardCredentialsForChangedOrigin() {
+        guard let previous = credentialAddress ?? apiKeyEditOrigin,
+              !sameOrigin(previous, endpointField.stringValue) else { return }
+        apiKeyField.stringValue = ""
+        headersView.string = ""
+        removeKeyButton.state = .off
+        apiKeyWasEdited = false
+        apiKeyEditOrigin = nil
+        credentialAddress = nil
+        allowHTTPButton.state = .off
+        removeKeyButton.isEnabled = false
+        apiKeyField.placeholderString = String(localized: "Enter API key")
+    }
+
+    private func refreshCredentials() {
+        let address = endpointField.stringValue
+        guard let editingProfileID, !address.isEmpty, !sameOrigin(credentialAddress ?? "", address) else { return }
+        do {
+            let credentials = try settings.credentials(for: address, profileID: editingProfileID)
+            credentialAddress = address
+            let hasSavedKey = !credentials.key.isEmpty
+            headersView.string = credentials.headers.keys.sorted().map { "\($0): \(credentials.headers[$0] ?? "")" }.joined(separator: "\n")
+            removeKeyButton.isEnabled = hasSavedKey
+            apiKeyField.placeholderString = hasSavedKey ? String(localized: "Saved key in Keychain") : String(localized: "Enter API key")
+        } catch {
+            // A corrupt stored value must still be replaceable or removable.
+            if error is DecodingError { removeKeyButton.isEnabled = true }
+            setStatus(error.localizedDescription, isError: true)
+        }
     }
 
     private func draftConfiguration() throws -> AIConfiguration {
+        guard let editingProfileID, settings.profiles.contains(where: { $0.id == editingProfileID }),
+              let authentication = selectedValue(authPopup, as: AIAuthentication.self),
+              let systemRole = selectedValue(systemRolePopup, as: AISystemRole.self) else {
+            throw AIServiceError.missingConfiguration
+        }
+        let headers = try AIConfiguration.parseHeaders(headersView.string)
+        let tokenField: AITokenLimitField
+        if tokenLimitPopup.selectedItem?.representedObject as? String == "none" {
+            tokenField = .maxCompletionTokens
+        } else if let selected = selectedValue(tokenLimitPopup, as: AITokenLimitField.self) {
+            tokenField = selected
+        } else {
+            throw AIServiceError.missingConfiguration
+        }
+        let tokenLimit = tokenLimitField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsedTokenLimit = tokenLimitPopup.indexOfSelectedItem > 0 ? Int(tokenLimit) : nil
+        if tokenLimitPopup.indexOfSelectedItem > 0, (parsedTokenLimit ?? 0) <= 0 {
+            throw AIServiceError.invalidTokenLimit
+        }
+        let timeoutText = timeoutField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let timeout = timeoutText.isEmpty ? 120 : TimeInterval(timeoutText)
+        guard let timeout, (1...600).contains(timeout) else { throw AIServiceError.invalidTimeout }
+        let address = endpointField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keyWasEditedForCurrentOrigin = apiKeyWasEdited
+            && apiKeyEditOrigin.map { sameOrigin($0, address) } == true
+        let replacesKey = removeKeyButton.state == .on || keyWasEditedForCurrentOrigin
+        let usesDraftHeaders = credentialAddress.map { sameOrigin($0, address) } == true
+        let stored: AISettings.Credentials
+        if replacesKey && usesDraftHeaders {
+            stored = AISettings.Credentials()
+        } else {
+            do {
+                stored = try settings.credentials(for: address, profileID: editingProfileID)
+            } catch is DecodingError where replacesKey {
+                stored = AISettings.Credentials()
+            }
+        }
         let key: String
-        if apiKeyWasEdited {
+        if removeKeyButton.state == .on {
+            key = ""
+        } else if keyWasEditedForCurrentOrigin {
             key = apiKeyField.stringValue
         } else {
-            key = try loadedAPIKey ?? settings.loadAPIKey()
+            key = stored.key
         }
-        return AIConfiguration(
-            baseURL: endpointField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+        var configuration = AIConfiguration(
+            baseURL: address,
             model: modelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-            apiKey: key.trimmingCharacters(in: .whitespacesAndNewlines)
+            apiKey: key.trimmingCharacters(in: .whitespacesAndNewlines),
+            authentication: authentication,
+            customHeaders: usesDraftHeaders ? headers : stored.headers,
+            allowsInsecureHTTP: allowHTTPButton.state == .on,
+            streaming: streamingButton.state == .on,
+            maxOutputTokens: parsedTokenLimit,
+            tokenLimitField: tokenField,
+            systemRole: systemRole,
+            useExactURL: exactURL.state == .on,
+            timeoutInterval: timeout
         )
+        configuration.profileID = editingProfileID
+        return configuration
     }
 
-    @objc private func saveSettings() {
-        cancelTest()
+    private func sameOrigin(_ first: String, _ second: String) -> Bool {
+        guard let lhs = URLComponents(string: first), let rhs = URLComponents(string: second), lhs.host != nil, lhs.scheme != nil else { return false }
+        return lhs.scheme?.lowercased() == rhs.scheme?.lowercased()
+            && lhs.host?.lowercased() == rhs.host?.lowercased()
+            && (lhs.port ?? defaultPort(for: lhs.scheme)) == (rhs.port ?? defaultPort(for: rhs.scheme))
+    }
+
+    private func defaultPort(for scheme: String?) -> Int? {
+        switch scheme?.lowercased() {
+        case "https": 443
+        case "http": 80
+        default: nil
+        }
+    }
+
+    private func updatePreview() {
         do {
+            let address = endpointField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let configuration = AIConfiguration(baseURL: address, model: modelField.stringValue.isEmpty ? "preview" : modelField.stringValue,
+                                                apiKey: "", authentication: .none,
+                                                allowsInsecureHTTP: allowHTTPButton.state == .on, useExactURL: exactURL.state == .on)
+            endpointPreview.stringValue = "POST  \(try configuration.endpointURL(requireAPIKey: false).absoluteString)"
+            endpointPreview.textColor = .secondaryLabelColor
+        } catch {
+            let address = endpointField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if address.isEmpty {
+                endpointPreview.stringValue = ""
+            } else if let url = URL(string: address), url.scheme?.lowercased() == "https" {
+                endpointPreview.stringValue = String(localized: "The URL contains invalid settings. Check its path and query parameters.")
+            } else {
+                endpointPreview.stringValue = error.localizedDescription
+            }
+            endpointPreview.textColor = .systemRed
+        }
+    }
+
+    @objc private func saveSettings() { _ = saveCurrentProfile(showStatus: true) }
+
+    @discardableResult
+    private func saveCurrentProfile(showStatus: Bool) -> Bool {
+        cancelTasks()
+        isUpdatingSettings = true
+        defer { isUpdatingSettings = false }
+        do {
+            guard let editingProfileID else { throw AIServiceError.missingConfiguration }
             let configuration = try draftConfiguration()
-            _ = try configuration.endpointURL(requireAPIKey: false)
-            try settings.save(
-                baseURL: configuration.baseURL,
-                model: configuration.model,
-                apiKeyUpdate: apiKeyWasEdited ? configuration.apiKey : nil
-            )
-            loadedAPIKey = configuration.apiKey
+            let keyWasEditedForCurrentOrigin = apiKeyWasEdited
+                && apiKeyEditOrigin.map { sameOrigin($0, configuration.baseURL) } == true
+            let keyUpdate: String? = keyWasEditedForCurrentOrigin
+                ? configuration.apiKey
+                : (removeKeyButton.state == .on ? "" : nil)
+            try settings.save(configuration: configuration, apiKeyUpdate: keyUpdate, profileID: editingProfileID)
             apiKeyWasEdited = false
-            setStatus(String(localized: "Saved. Open Chat to start a conversation."))
+            apiKeyEditOrigin = nil
+            removeKeyButton.state = .off
+            apiKeyField.stringValue = ""
+            credentialAddress = nil
+            refreshCredentials()
+            isDirty = false
+            if showStatus { setStatus(String(localized: "Saved. The current conversation is unchanged.")) }
+            return true
         } catch {
             setStatus(error.localizedDescription, isError: true)
+            return false
         }
     }
 
     @objc private func testConnection() {
         if testTask != nil {
-            cancelTest()
+            cancelTasks()
             setStatus(String(localized: "Connection test stopped."))
             return
         }
@@ -192,7 +581,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
                 do {
                     _ = try await AIChatService().reply(to: [ChatMessage(role: "user", content: "Reply with OK.")], configuration: configuration)
                     guard !Task.isCancelled, let self else { return }
-                    self.setStatus(String(localized: "Connection successful. Save to use these settings."))
+                    self.setStatus(String(localized: "The service returned a complete answer. Save to use this profile."))
                     self.finishTest()
                 } catch {
                     guard !Task.isCancelled, let self else { return }
@@ -205,9 +594,120 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         }
     }
 
-    private func setStatus(_ text: String, isError: Bool = false) {
-        statusLabel.stringValue = text
-        statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
+    @objc private func fetchModels() {
+        guard modelsTask == nil else { return }
+        do {
+            let configuration = try draftConfiguration()
+            modelsButton.isEnabled = false
+            setStatus(String(localized: "Fetching models…"))
+            modelsTask = Task { [weak self] in
+                do {
+                    let models = try await AIChatService().models(configuration: configuration)
+                    guard !Task.isCancelled, let self else { return }
+                    self.modelPopup.removeAllItems()
+                    for model in models {
+                        self.modelPopup.addItem(withTitle: model)
+                        self.modelPopup.lastItem?.representedObject = model
+                    }
+                    self.modelPopup.isHidden = models.isEmpty
+                    if models.isEmpty {
+                        self.setStatus(String(localized: "The service returned no models. Enter a model ID manually."), isError: true)
+                    } else {
+                        self.modelPopup.insertItem(withTitle: String(localized: "Select a model"), at: 0)
+                        self.modelPopup.selectItem(at: 0)
+                        self.setStatus(String(localized: "Select a model or keep editing its ID."))
+                    }
+                } catch {
+                    guard !Task.isCancelled, let self else { return }
+                    self.setStatus(error.localizedDescription, isError: true)
+                }
+                self?.modelsTask = nil
+                self?.modelsButton.isEnabled = true
+            }
+        } catch {
+            setStatus(error.localizedDescription, isError: true)
+        }
+    }
+
+    @objc private func selectModel(_ sender: NSPopUpButton) {
+        if let model = sender.selectedItem?.representedObject as? String { modelField.stringValue = model }
+        markDirty()
+    }
+
+    @objc private func selectProfile() {
+        guard let idString = profilePopup.selectedItem?.representedObject as? String,
+              let id = UUID(uuidString: idString),
+              id != editingProfileID || id != settings.activeProfileID else { return }
+        if id != editingProfileID, !resolveUnsavedChanges() { populateProfiles(); return }
+        cancelTasks()
+        isUpdatingSettings = true
+        defer { isUpdatingSettings = false }
+        settings.activateProfile(id)
+        if id != editingProfileID { loadActiveProfile() }
+    }
+
+    @objc private func addProfile() {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "New AI profile")
+        alert.informativeText = String(localized: "Give this API configuration a short name.")
+        let nameField = NSTextField(string: "")
+        nameField.placeholderString = String(localized: "For example, Local model")
+        nameField.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
+        alert.accessoryView = nameField
+        alert.addButton(withTitle: String(localized: "Create"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard resolveUnsavedChanges() else { return }
+        cancelTasks()
+        isUpdatingSettings = true
+        defer { isUpdatingSettings = false }
+        _ = settings.addProfile(name: nameField.stringValue)
+        loadActiveProfile()
+    }
+
+    @objc private func removeProfile() {
+        guard let editingProfileID else { return }
+        guard settings.profiles.count > 1 else {
+            setStatus(String(localized: "Keep at least one profile."), isError: true)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Delete this profile?")
+        alert.informativeText = String(localized: "Its settings and saved credentials will be removed.")
+        alert.addButton(withTitle: String(localized: "Delete"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        cancelTasks()
+        isUpdatingSettings = true
+        defer { isUpdatingSettings = false }
+        do {
+            try settings.deleteProfile(editingProfileID)
+            loadActiveProfile()
+        } catch {
+            setStatus(error.localizedDescription, isError: true)
+        }
+    }
+
+    @objc private func applyPreset(_ sender: NSPopUpButton) {
+        guard sender.indexOfSelectedItem >= 0 else { return }
+        let (_, url, auth) = presets[sender.indexOfSelectedItem]
+        guard !url.isEmpty else { return }
+        endpointField.stringValue = url
+        selectPopup(authPopup, value: auth.rawValue)
+        if auth == .none { apiKeyField.stringValue = ""; apiKeyWasEdited = false }
+        exactURL.state = .off
+        modelField.stringValue = ""
+        modelPopup.isHidden = true
+        endpointChanged()
+    }
+
+    private func cancelTasks() {
+        testTask?.cancel()
+        testTask = nil
+        modelsTask?.cancel()
+        modelsTask = nil
+        testButton?.title = String(localized: "Test Connection")
+        modelsButton?.isEnabled = true
     }
 
     private func finishTest() {
@@ -215,15 +715,36 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         testButton.title = String(localized: "Test Connection")
     }
 
-    private func cancelTest() {
-        testTask?.cancel()
-        finishTest()
+    private func setStatus(_ text: String, isError: Bool = false) {
+        statusLabel.stringValue = text
+        statusLabel.toolTip = text
+        statusLabel.isSelectable = true
+        statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
     }
 
+    private func resolveUnsavedChanges() -> Bool {
+        guard isDirty else { return true }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Save changes to this profile?")
+        alert.addButton(withTitle: String(localized: "Save"))
+        alert.addButton(withTitle: String(localized: "Discard"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return saveCurrentProfile(showStatus: false)
+        case .alertSecondButtonReturn: return true
+        default: return false
+        }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { resolveUnsavedChanges() }
+
     func windowWillClose(_ notification: Notification) {
-        cancelTest()
+        cancelTasks()
         apiKeyField.stringValue = ""
-        loadedAPIKey = nil
         Self.windowController = nil
     }
+}
+
+private final class FlippedDocumentView: NSView {
+    override var isFlipped: Bool { true }
 }

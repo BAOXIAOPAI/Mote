@@ -1,15 +1,15 @@
 import Foundation
 import os
-import XCTest
+import Testing
 @testable import LightAIBar
 
-final class GoogleTranslationEngineTests: XCTestCase {
-    override func setUp() {
-        super.setUp()
+@Suite(.serialized)
+struct GoogleTranslationEngineTests {
+    init() {
         GoogleEndpointURLProtocol.reset()
     }
 
-    func testTranslateUsesAvailableChromeDictionaryEndpoint() async throws {
+    @Test func testTranslateUsesAvailableChromeDictionaryEndpoint() async throws {
         let engine = makeEngine()
 
         let result = try await engine.translate(
@@ -18,27 +18,27 @@ final class GoogleTranslationEngineTests: XCTestCase {
             to: .simplifiedChinese
         )
 
-        let request = try XCTUnwrap(GoogleEndpointURLProtocol.capturedRequest)
-        let requestURL = try XCTUnwrap(request.url)
-        let components = try XCTUnwrap(URLComponents(url: requestURL, resolvingAgainstBaseURL: false))
+        let request = try #require(GoogleEndpointURLProtocol.capturedRequest)
+        let requestURL = try #require(request.url)
+        let components = try #require(URLComponents(url: requestURL, resolvingAgainstBaseURL: false))
         let queryItems = Dictionary(
             uniqueKeysWithValues: (components.queryItems ?? []).compactMap { item in
                 item.value.map { (item.name, $0) }
             }
         )
 
-        XCTAssertEqual(components.host, "clients5.google.com")
-        XCTAssertEqual(components.path, "/translate_a/t")
-        XCTAssertEqual(queryItems["client"], "dict-chrome-ex")
-        XCTAssertEqual(queryItems["sl"], "en")
-        XCTAssertEqual(queryItems["tl"], "zh-CN")
-        XCTAssertEqual(queryItems["q"], "hello world")
-        XCTAssertEqual(result.translatedText, "你好世界")
-        XCTAssertNil(result.detectedSourceLanguage)
-        XCTAssertEqual(result.engineType, .google)
+        #expect(components.host == "clients5.google.com")
+        #expect(components.path == "/translate_a/t")
+        #expect(queryItems["client"] == "dict-chrome-ex")
+        #expect(queryItems["sl"] == "en")
+        #expect(queryItems["tl"] == "zh-CN")
+        #expect(queryItems["q"] == "hello world")
+        #expect(result.translatedText == "你好世界")
+        #expect(result.detectedSourceLanguage == nil)
+        #expect(result.engineType == .google)
     }
 
-    func testTranslateParsesAutoDetectedLanguageResponse() async throws {
+    @Test func testTranslateParsesAutoDetectedLanguageResponse() async throws {
         GoogleEndpointURLProtocol.configure(body: #"[["Hello","zh-TW"]]"#)
         let engine = makeEngine()
 
@@ -48,11 +48,11 @@ final class GoogleTranslationEngineTests: XCTestCase {
             to: .english
         )
 
-        XCTAssertEqual(result.translatedText, "Hello")
-        XCTAssertEqual(result.detectedSourceLanguage, .traditionalChinese)
+        #expect(result.translatedText == "Hello")
+        #expect(result.detectedSourceLanguage == .traditionalChinese)
     }
 
-    func testTranslateRejectsInvalidResponseBodies() async {
+    @Test func testTranslateRejectsInvalidResponseBodies() async {
         let invalidBodies = [
             "[]",
             #"[""]"#,
@@ -69,14 +69,14 @@ final class GoogleTranslationEngineTests: XCTestCase {
                     from: .english,
                     to: .simplifiedChinese
                 )
-                XCTFail("Expected \(body) to fail parsing")
+                Issue.record("Expected \(body) to fail parsing")
             } catch {
-                XCTAssertEqual(error as? EngineError, .parseError)
+                #expect(error as? EngineError == .parseError)
             }
         }
     }
 
-    func testTranslateSurfacesHTTPFailure() async {
+    @Test func testTranslateSurfacesHTTPFailure() async {
         GoogleEndpointURLProtocol.configure(statusCode: 429, body: "rate limited")
         let engine = makeEngine()
 
@@ -86,9 +86,9 @@ final class GoogleTranslationEngineTests: XCTestCase {
                 from: .english,
                 to: .simplifiedChinese
             )
-            XCTFail("Expected HTTP 429 to fail")
+            Issue.record("Expected HTTP 429 to fail")
         } catch {
-            XCTAssertEqual(error as? EngineError, .apiError(429))
+            #expect(error as? EngineError == .apiError(429))
         }
     }
 

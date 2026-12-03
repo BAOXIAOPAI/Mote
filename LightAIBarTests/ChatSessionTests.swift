@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import os
 import Testing
 @testable import LightAIBar
 
@@ -83,7 +85,7 @@ struct ChatSessionTests {
 
     @Test func unusableOrFailedAnswerShowsErrorAndKeepsDraft() async throws {
         let endings: [([ChatStreamEvent], (any Error)?, String)] = [
-            ([.delta("hidden"), .finished(reason: "content_filter")], nil, ChatError.invalidResponse.localizedDescription),
+            ([.delta("hidden"), .finished(reason: "content_filter")], nil, ChatError.filtered.localizedDescription),
             ([.delta(" \n"), .finished(reason: "stop")], nil, ChatError.invalidResponse.localizedDescription),
             ([], nil, ChatError.invalidResponse.localizedDescription),
             ([.delta("一半")], AIServiceError.networkError, AIServiceError.networkError.localizedDescription),
@@ -97,8 +99,9 @@ struct ChatSessionTests {
             #expect(session.error == message)
             #expect(session.draft == "retry me")
             #expect(session.messages.isEmpty)
-            #expect(session.pendingQuestion == nil)
-            #expect(session.partialAnswer.isEmpty)
+            let interrupted = failure as? AIServiceError == .networkError
+            #expect(session.pendingQuestion == (interrupted ? "retry me" : nil))
+            #expect(session.partialAnswer == (interrupted ? "一半" : ""))
         }
     }
 
@@ -150,18 +153,174 @@ struct ChatSessionTests {
         #expect(session.partialAnswer.isEmpty)
     }
 
-    @Test func contextStaysBoundedWithCompletePairs() async throws {
+    @Test func contextKeepsEveryRoundAndLongQuestionIntact() async throws {
+        let questionPrefix = String(repeating: "上下文", count: 2_000)
         let session = ChatSession { messages, _ in
-            #expect(messages.count <= 13)
-            #expect(messages.first?.role == "user")
+            let index = (messages.count - 1) / 2
+            #expect(messages.count == index * 2 + 1)
+            #expect(messages.first?.content == questionPrefix + "0")
+            for round in 0...index {
+                #expect(messages[round * 2] == ChatMessage(role: "user", content: questionPrefix + "\(round)"))
+                if round < index {
+                    #expect(messages[round * 2 + 1] == ChatMessage(role: "assistant", content: "answer"))
+                }
+            }
             return chatAnswer([.delta("answer"), .finished(reason: "stop")])
         }
         for index in 0..<10 {
-            session.draft = "question \(index)"
+            session.draft = questionPrefix + "\(index)"
             session.send(configuration: config)
             try await settle(session)
         }
-        #expect(session.messages.count <= 14)
+        #expect(session.messages.count == 20)
+        #expect(session.messages.reduce(0) { $0 + $1.content.count } > 24_000)
+        #expect(session.error == nil)
+    }
+
+    @Test func configurationChangeKeepsHistoryAndDraft() async throws {
+        let session = ChatSession { messages, _ in
+            chatAnswer([.delta("answer"), .finished(reason: "stop")])
+        }
+        session.draft = "first"
+        session.send(configuration: config)
+        try await settle(session)
+        session.draft = "unsent question"
+        session.resetForConfigurationChange()
+        #expect(session.messages == [.init(role: "user", content: "first"), .init(role: "assistant", content: "answer")])
+        #expect(session.draft == "unsent question")
+        #expect(session.error == nil)
+        #expect(!session.isSending)
+    }
+
+    @Test func switchingProfilesAndModelsKeepsFullContext() async throws {
+        var first = config
+        first.profileID = UUID()
+        var second = AIConfiguration(baseURL: "https://other.example.com/v1", model: "second-model", apiKey: "other-key")
+        second.profileID = UUID()
+        let secondProfileID = second.profileID
+        let session = ChatSession { messages, configuration in
+            if messages.count == 1 {
+                #expect(configuration.model == "test")
+            } else {
+                #expect(configuration.model == "second-model")
+                #expect(configuration.profileID == secondProfileID)
+                #expect(messages == [.init(role: "user", content: "first question"),
+                                     .init(role: "assistant", content: "answer"),
+                                     .init(role: "user", content: "second question")])
+            }
+            return chatAnswer([.delta("answer"), .finished(reason: "stop")])
+        }
+        session.draft = "first question"
+        session.send(configuration: first)
+        try await settle(session)
+        session.draft = "second question"
+        session.send(configuration: second)
+        try await settle(session)
+        #expect(session.messages.count == 4)
+        #expect(session.messages.first?.content == "first question")
+    }
+
+    @Test func restoringConversationCancelsAnInFlightReplyAndContinuesItsContext() async throws {
+        let (events, continuation) = AsyncThrowingStream<ChatStreamEvent, Error>.makeStream()
+        let session = ChatSession { messages, _ in
+            if messages.last?.content == "abandoned" { return events }
+            #expect(messages == [.init(role: "user", content: "saved question"),
+                                 .init(role: "assistant", content: "saved answer"),
+                                 .init(role: "user", content: "follow-up")])
+            return chatAnswer([.delta("next answer"), .finished(reason: "stop")])
+        }
+        session.draft = "abandoned"
+        session.send(configuration: config)
+        let saved: [ChatMessage] = [.init(role: "user", content: "saved question"), .init(role: "assistant", content: "saved answer")]
+        session.restore(messages: saved)
+        continuation.yield(.delta("late"))
+        continuation.finish()
+        #expect(!session.isSending)
+        #expect(session.messages == saved)
+        #expect(session.draft.isEmpty)
+        session.draft = "follow-up"
+        session.send(configuration: config)
+        try await settle(session)
+        #expect(session.messages.count == 4)
+        #expect(session.messages.last?.content == "next answer")
+    }
+
+    @Test func switchingConfigurationDuringAReplyKeepsItsCapturedProfileAndPersistsOnce() async throws {
+        let (events, continuation) = AsyncThrowingStream<ChatStreamEvent, Error>.makeStream()
+        let firstID = UUID()
+        let secondID = UUID()
+        var first = config
+        first.profileID = firstID
+        var second = AIConfiguration(baseURL: "https://second.example/v1", model: "second", apiKey: "second")
+        second.profileID = secondID
+        let session = ChatSession { messages, configuration in
+            if configuration.profileID == firstID { return events }
+            #expect(configuration.profileID == secondID)
+            #expect(messages == [.init(role: "user", content: "first"),
+                                 .init(role: "assistant", content: "完整回答"),
+                                 .init(role: "user", content: "follow-up")])
+            return chatAnswer([.delta("next"), .finished(reason: "stop")])
+        }
+        var completions: [AIConfiguration] = []
+        session.onTurnCompleted = { messages, configuration in
+            #expect(messages.last?.role == "assistant")
+            completions.append(configuration)
+        }
+        session.draft = "first"
+        session.send(configuration: first)
+        continuation.yield(.delta("完整"))
+        try await waitFor { session.partialAnswer == "完整" }
+        session.resetForConfigurationChange()
+        #expect(session.isSending)
+        #expect(session.partialAnswer == "完整")
+        continuation.yield(.delta("回答"))
+        continuation.yield(.finished(reason: "stop"))
+        continuation.finish()
+        try await settle(session)
+        #expect(completions.map(\.profileID) == [firstID])
+        session.draft = "follow-up"
+        session.send(configuration: second)
+        try await settle(session)
+        #expect(completions.map(\.profileID) == [firstID, secondID])
+        #expect(session.messages.count == 4)
+    }
+
+    @Test func releasingASessionCancelsItsAnswerStream() async throws {
+        let (events, continuation) = AsyncThrowingStream<ChatStreamEvent, Error>.makeStream()
+        let terminated = OSAllocatedUnfairLock(initialState: false)
+        continuation.onTermination = { _ in terminated.withLock { $0 = true } }
+        var session: ChatSession? = ChatSession { _, _ in events }
+        session?.draft = "question"
+        session?.send(configuration: config)
+        // Let the consumer suspend inside next() before removing its last owner.
+        await Task.yield()
+        session = nil
+        try await waitFor { terminated.withLock { $0 } }
+    }
+
+    @Test func cancelledOrFailedTurnsNeverInvokeThePersistenceCallback() async throws {
+        let (events, continuation) = AsyncThrowingStream<ChatStreamEvent, Error>.makeStream()
+        let session = ChatSession { _, _ in events }
+        var completions = 0
+        session.onTurnCompleted = { _, _ in completions += 1 }
+        session.draft = "question"
+        session.send(configuration: config)
+        continuation.yield(.delta("partial"))
+        try await waitFor { session.partialAnswer == "partial" }
+        session.stop()
+        continuation.yield(.finished(reason: "stop"))
+        continuation.finish()
+        await Task.yield()
+        #expect(completions == 0)
+        #expect(session.messages.isEmpty)
+        #expect(session.draft == "question")
+
+        let failed = ChatSession { _, _ in chatAnswer([.delta("partial")], error: AIServiceError.networkError) }
+        failed.onTurnCompleted = { _, _ in completions += 1 }
+        failed.draft = "question"
+        failed.send(configuration: config)
+        try await settle(failed)
+        #expect(completions == 0)
     }
 
     private func settle(_ session: ChatSession) async throws {
@@ -173,7 +332,7 @@ struct ChatSessionTests {
             if predicate() { return }
             try await Task.sleep(for: .milliseconds(5))
         }
-        Issue.record("Chat did not reach the expected state")
+        try #require(predicate(), "Chat did not reach the expected state")
     }
 }
 
@@ -182,5 +341,429 @@ private func chatAnswer(_ events: [ChatStreamEvent], error: (any Error)? = nil) 
     AsyncThrowingStream { continuation in
         for event in events { continuation.yield(event) }
         continuation.finish(throwing: error)
+    }
+}
+
+@Suite(.serialized)
+@MainActor
+struct AISettingsProfileTests {
+    @Test func migratesTheExistingSingleConfigurationAndCreatesIndependentProfiles() {
+        let domain = "AISettingsProfileTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.set("https://api.example.com/v1", forKey: "aiNaming.baseURL")
+        defaults.set("existing-model", forKey: "aiNaming.model")
+        let settings = AISettings(defaults: defaults, keychain: MemoryCredentials())
+        defer { defaults.removePersistentDomain(forName: domain) }
+
+        #expect(settings.profiles.count == 1)
+        let existingProfileID = settings.activeProfileID
+        #expect(settings.baseURL == "https://api.example.com/v1")
+        #expect(settings.model == "existing-model")
+
+        let newProfileID = settings.addProfile(name: "Local")
+        #expect(settings.activeProfileID == newProfileID)
+        #expect(settings.profiles.count == 2)
+        settings.activateProfile(existingProfileID)
+        #expect(settings.activeProfileID == existingProfileID)
+        #expect(settings.profiles.first(where: { $0.id == newProfileID })?.name == "Local")
+    }
+    @Test func legacyKeyAndHeadersAreBoundToProfileAndOriginAcrossRelaunch() throws {
+        let domain = "AISettingsProfileTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let origin = "https://first.example/v1"
+        defaults.set(origin, forKey: "aiNaming.baseURL")
+        defaults.set("m", forKey: "aiNaming.model")
+        let keychain = MemoryCredentials()
+        keychain.items["ai-naming-api-key"] = "legacy-secret"
+        let settings = AISettings(defaults: defaults, keychain: keychain)
+        let originalID = settings.activeProfileID
+        let secondURL = "https://second.example/v1"
+        #expect(try settings.credentials(for: secondURL).key.isEmpty)
+        #expect(try settings.configuration().apiKey == "legacy-secret")
+        let edited = AIConfiguration(baseURL: secondURL, model: "m2", apiKey: "new-secret",
+                                     customHeaders: ["X-Tenant": "header-secret"], useExactURL: true)
+        try settings.save(configuration: edited, apiKeyUpdate: "new-secret")
+        #expect(keychain.items["ai-naming-api-key"] == nil)
+        #expect(try settings.credentials(for: origin).key == "legacy-secret")
+        #expect(try settings.credentials(for: origin).headers.isEmpty)
+        let persisted = try #require(defaults.data(forKey: "aiNaming.profiles"))
+        #expect(!String(decoding: persisted, as: UTF8.self).contains("secret"))
+        let secondID = settings.addProfile(name: "Separate account")
+        #expect(try settings.credentials(for: secondURL).key.isEmpty)
+        #expect(try settings.credentials(for: secondURL).headers.isEmpty)
+        let restored = AISettings(defaults: defaults, keychain: keychain)
+        #expect(restored.activeProfileID == secondID)
+        restored.activateProfile(originalID)
+        #expect(try restored.credentials(for: "https://second.example:443/another-path").headers == edited.customHeaders)
+        #expect(try restored.configuration().useExactURL)
+        #expect(try restored.configuration().apiKey == "new-secret")
+        try restored.deleteActiveProfile()
+        #expect(keychain.items.isEmpty)
+        #expect(restored.activeProfileID == secondID)
+    }
+
+    @Test func legacyHeadersSurviveRelaunchAndMoveWithTheirOriginalCredential() throws {
+        for hasLegacyKey in [false, true] {
+            let domain = "AISettingsProfileTests.\(UUID())"
+            let defaults = UserDefaults(suiteName: domain)!
+            defer { defaults.removePersistentDomain(forName: domain) }
+            let origin = "https://legacy.example/v1"
+            let headers = ["Authorization": "Bearer header-secret", "X-Tenant": "tenant-secret"]
+            defaults.set(origin, forKey: "aiNaming.baseURL")
+            defaults.set("legacy-model", forKey: "aiNaming.model")
+            defaults.set("none", forKey: "aiNaming.authentication")
+            defaults.set("Authorization: Bearer header-secret\nX-Tenant: tenant-secret", forKey: "aiNaming.customHeaders")
+            let keychain = MemoryCredentials()
+            if hasLegacyKey { keychain.items["ai-naming-api-key"] = "legacy-key" }
+            let initial = AISettings(defaults: defaults, keychain: keychain)
+            let restored = AISettings(defaults: defaults, keychain: keychain)
+            #expect(initial.activeProfileID == restored.activeProfileID)
+            #expect(keychain.reads.isEmpty)
+            #expect(try restored.configuration().customHeaders == headers)
+            let edited = AIConfiguration(baseURL: "https://new.example/v1", model: "new-model", apiKey: "",
+                                         authentication: .none, customHeaders: ["X-New": "new-secret"])
+            try restored.save(configuration: edited, apiKeyUpdate: "")
+            let relaunched = AISettings(defaults: defaults, keychain: keychain)
+            #expect(try relaunched.credentials(for: origin).headers == headers)
+            #expect(try relaunched.credentials(for: origin).key == (hasLegacyKey ? "legacy-key" : ""))
+            #expect(try relaunched.configuration().customHeaders == edited.customHeaders)
+            let persisted = try #require(defaults.data(forKey: "aiNaming.profiles"))
+            #expect(!String(decoding: persisted, as: UTF8.self).contains("secret"))
+            // Keep old preference names and origin-specific account names compatible.
+            #expect(defaults.string(forKey: "aiNaming.baseURL") == origin)
+            #expect(defaults.string(forKey: "aiNaming.model") == "legacy-model")
+        }
+    }
+
+    @Test func failedSaveKeepsMigratedLegacyCredentialsUsableAcrossRelaunch() throws {
+        let domain = "AISettingsProfileTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set("https://old.example/v1", forKey: "aiNaming.baseURL")
+        defaults.set("old-model", forKey: "aiNaming.model")
+        defaults.set("X-Tenant: old-header", forKey: "aiNaming.customHeaders")
+        let keychain = MemoryCredentials()
+        keychain.items["ai-naming-api-key"] = "old-key"
+        let settings = AISettings(defaults: defaults, keychain: keychain)
+        let newAccount = "ai-naming-api-key@\(settings.activeProfileID.uuidString):https://new.example"
+        keychain.failedWrites.insert(newAccount)
+        let edited = AIConfiguration(baseURL: "https://new.example/v1", model: "new-model", apiKey: "new-key")
+        #expect(throws: AISettingsError.self) {
+            try settings.save(configuration: edited, apiKeyUpdate: "new-key")
+        }
+        let restored = AISettings(defaults: defaults, keychain: keychain)
+        #expect(restored.baseURL == "https://old.example/v1")
+        #expect(try restored.configuration().apiKey == "old-key")
+        #expect(try restored.configuration().customHeaders == ["X-Tenant": "old-header"])
+        keychain.failedWrites.remove(newAccount)
+        try restored.save(configuration: edited, apiKeyUpdate: "new-key")
+        #expect(try restored.configuration().apiKey == "new-key")
+    }
+
+    @Test func originLookupTrimsPastedWhitespaceAndExplicitUpdateCanReplaceCorruptCredentials() throws {
+        let domain = "AISettingsProfileTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let keychain = MemoryCredentials()
+        let settings = AISettings(defaults: defaults, keychain: keychain)
+        let config = AIConfiguration(baseURL: "https://example.com/v1", model: "m", apiKey: "key")
+        try settings.save(configuration: config, apiKeyUpdate: "key")
+        #expect(try settings.credentials(for: " \nhttps://EXAMPLE.com:443/other \t").key == "key")
+        let account = "ai-naming-api-key@\(settings.activeProfileID.uuidString):https://example.com"
+        keychain.items[account] = AISettings.Credentials.prefix + "{broken"
+        try settings.save(configuration: config, apiKeyUpdate: "replacement")
+        #expect(try settings.configuration().apiKey == "replacement")
+        try settings.save(configuration: config, apiKeyUpdate: nil)
+        #expect(try settings.configuration().apiKey == "replacement")
+        try settings.save(configuration: config, apiKeyUpdate: "")
+        #expect(try settings.credentials(for: config.baseURL).key.isEmpty)
+    }
+
+    @Test func validatesTheActualKeyUpdateAndReportsSpecificLimitErrorsBeforeWriting() throws {
+        let domain = "AISettingsProfileTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let keychain = MemoryCredentials()
+        let settings = AISettings(defaults: defaults, keychain: keychain)
+        var config = AIConfiguration(baseURL: "https://example.com/v1", model: "m", apiKey: "safe")
+        #expect(throws: AIServiceError.missingConfiguration) {
+            try settings.save(configuration: config, apiKeyUpdate: "bad\nkey")
+        }
+        config.timeoutInterval = 601
+        #expect(throws: AIServiceError.invalidTimeout) { try settings.save(configuration: config, apiKeyUpdate: "safe") }
+        config.timeoutInterval = 120
+        config.maxOutputTokens = 0
+        #expect(throws: AIServiceError.invalidTokenLimit) { try settings.save(configuration: config, apiKeyUpdate: "safe") }
+        #expect(keychain.items.isEmpty)
+        #expect(keychain.reads.isEmpty)
+        #expect(settings.baseURL.isEmpty)
+    }
+
+    @Test func settingsWindowCanSaveAPresetThroughTheVisibleControls() throws {
+        _ = NSApplication.shared
+        let domain = "AISettingsUITests.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let settings = AISettings(defaults: defaults, keychain: MemoryCredentials())
+        let controller = AISettingsViewController(settings: settings)
+        let view = controller.view
+        func descendants(_ view: NSView) -> [NSView] {
+            [view] + view.subviews.flatMap { descendants($0) }
+        }
+        let fields = descendants(view)
+        let preset = try #require(fields.compactMap { $0 as? NSPopUpButton }.first { $0.itemTitles.contains("Ollama") })
+        preset.selectItem(withTitle: "Ollama")
+        _ = preset.sendAction(preset.action, to: preset.target)
+        let model = try #require(fields.compactMap { $0 as? NSTextField }.first {
+            $0.placeholderString == String(localized: "Model ID or deployment name")
+        })
+        model.stringValue = "installed-model"
+        let save = try #require(fields.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") })
+        save.performClick(nil)
+        let config = try settings.configuration()
+        #expect(config.model == "installed-model")
+        #expect(config.authentication == .none)
+        #expect(try config.endpointURL().absoluteString == "http://localhost:11434/v1/chat/completions")
+    }
+
+    @Test func settingsWindowKeepsDraftAndCredentialOwnershipWhenChatSwitchesProfiles() throws {
+        _ = NSApplication.shared
+        let replacements: [String?] = [nil, "replacement-a"]
+        for replacement in replacements {
+            let domain = "AISettingsUITests.\(UUID())"
+            let defaults = UserDefaults(suiteName: domain)!
+            defer { defaults.removePersistentDomain(forName: domain) }
+            let settings = AISettings(defaults: defaults, keychain: MemoryCredentials())
+            let address = "https://shared.example/v1"
+            let firstID = settings.activeProfileID
+            try settings.save(configuration: AIConfiguration(baseURL: address, model: "model-a", apiKey: "key-a",
+                                                             customHeaders: ["X-Tenant": "tenant-a"]), apiKeyUpdate: "key-a")
+            let secondID = settings.addProfile(name: "Second")
+            try settings.save(configuration: AIConfiguration(baseURL: address, model: "model-b", apiKey: "key-b",
+                                                             customHeaders: ["X-Tenant": "tenant-b"]), apiKeyUpdate: "key-b")
+            settings.activateProfile(firstID)
+            let controller = AISettingsViewController(settings: settings)
+            let controls = descendants(controller.view)
+            let model = try #require(controls.compactMap { $0 as? NSTextField }.first {
+                $0.placeholderString == String(localized: "Model ID or deployment name")
+            })
+            let profiles = try #require(controls.compactMap { $0 as? NSPopUpButton }.first {
+                $0.itemArray.contains { ($0.representedObject as? String) == firstID.uuidString }
+            })
+            let headers = try #require(controls.compactMap { $0 as? NSTextView }.first)
+            let save = try #require(controls.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") })
+
+            // A clean editor follows an external selection, including its headers.
+            settings.activateProfile(secondID)
+            #expect(model.stringValue == "model-b")
+            #expect(headers.string == "X-Tenant: tenant-b")
+            #expect(profiles.selectedItem?.representedObject as? String == secondID.uuidString)
+            settings.activateProfile(firstID)
+            #expect(model.stringValue == "model-a")
+
+            model.stringValue = "draft-a"
+            controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: model))
+            headers.string = "X-Tenant: draft-tenant-a"
+            controller.textDidChange(Notification(name: NSText.didChangeNotification, object: headers))
+            if let replacement {
+                let key = try #require(controls.compactMap { $0 as? NSSecureTextField }.first)
+                key.stringValue = replacement
+                controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: key))
+            }
+            settings.activateProfile(secondID)
+            #expect(model.stringValue == "draft-a")
+            #expect(headers.string == "X-Tenant: draft-tenant-a")
+            #expect(profiles.selectedItem?.representedObject as? String == firstID.uuidString)
+            save.performClick(nil)
+
+            #expect(settings.activeProfileID == secondID)
+            #expect(settings.model == "model-b")
+            #expect(try settings.configuration().apiKey == "key-b")
+            #expect(try settings.configuration().customHeaders == ["X-Tenant": "tenant-b"])
+            #expect(settings.profiles.first { $0.id == firstID }?.model == "draft-a")
+            #expect(try settings.credentials(for: address, profileID: firstID).key == (replacement ?? "key-a"))
+            #expect(try settings.credentials(for: address, profileID: firstID).headers == ["X-Tenant": "draft-tenant-a"])
+
+            // An externally deleted editing target cannot be saved into B or resurrected.
+            model.stringValue = "deleted-draft"
+            controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: model))
+            try settings.deleteProfile(firstID)
+            #expect(settings.activeProfileID == secondID)
+            #expect(model.stringValue == "model-b")
+            #expect(headers.string == "X-Tenant: tenant-b")
+            save.performClick(nil)
+            #expect(settings.profiles.count == 1)
+            #expect(try settings.configuration().apiKey == "key-b")
+        }
+    }
+
+    @Test func settingsWindowReadsDraftOriginCredentialsFromItsOwnProfile() throws {
+        _ = NSApplication.shared
+        let domain = "AISettingsUITests.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let settings = AISettings(defaults: defaults, keychain: MemoryCredentials())
+        let firstID = settings.activeProfileID
+        let firstAddress = "https://first.example/v1"
+        let secondAddress = "https://second.example/v1"
+        try settings.save(configuration: AIConfiguration(baseURL: secondAddress, model: "a", apiKey: "a-second",
+                                                         customHeaders: ["X-Tenant": "a-second"]), apiKeyUpdate: "a-second")
+        try settings.save(configuration: AIConfiguration(baseURL: firstAddress, model: "a", apiKey: "a-first"), apiKeyUpdate: "a-first")
+        let secondID = settings.addProfile(name: "Second")
+        try settings.save(configuration: AIConfiguration(baseURL: secondAddress, model: "b", apiKey: "b-second",
+                                                         customHeaders: ["X-Tenant": "b-second"]), apiKeyUpdate: "b-second")
+        settings.activateProfile(firstID)
+        let controller = AISettingsViewController(settings: settings)
+        let controls = descendants(controller.view)
+        let endpoint = try #require(controls.compactMap { $0 as? NSTextField }.first {
+            $0.placeholderString == "https://api.example.com/v1"
+        })
+        endpoint.stringValue = secondAddress
+        controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: endpoint))
+        settings.activateProfile(secondID)
+        controller.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: endpoint))
+        let headers = try #require(controls.compactMap { $0 as? NSTextView }.first)
+        #expect(headers.string == "X-Tenant: a-second")
+        let save = try #require(controls.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") })
+        save.performClick(nil)
+        #expect(settings.activeProfileID == secondID)
+        #expect(try settings.configuration().apiKey == "b-second")
+        #expect(try settings.configuration().customHeaders == ["X-Tenant": "b-second"])
+        #expect(settings.profiles.first { $0.id == firstID }?.baseURL == secondAddress)
+        #expect(try settings.credentials(for: secondAddress, profileID: firstID).key == "a-second")
+    }
+
+    @Test func settingsWindowCanReplaceOrRemoveCorruptCredentialsWithoutLosingHealthyHeaders() throws {
+        _ = NSApplication.shared
+        for corrupt in [false, true] {
+            for remove in [false, true] {
+                let domain = "AISettingsUITests.\(UUID())"
+                let defaults = UserDefaults(suiteName: domain)!
+                defer { defaults.removePersistentDomain(forName: domain) }
+                let keychain = MemoryCredentials()
+                let settings = AISettings(defaults: defaults, keychain: keychain)
+                let address = "https://example.com/v1"
+                try settings.save(configuration: AIConfiguration(baseURL: address, model: "m", apiKey: "original",
+                                                                 customHeaders: ["X-Tenant": "keep-header"]), apiKeyUpdate: "original")
+                if corrupt {
+                    let account = "ai-naming-api-key@\(settings.activeProfileID.uuidString):https://example.com"
+                    keychain.items[account] = AISettings.Credentials.prefix + "{broken"
+                }
+                let controller = AISettingsViewController(settings: settings)
+                let controls = descendants(controller.view)
+                if remove {
+                    let removeKey = try #require(controls.compactMap { $0 as? NSButton }.first {
+                        $0.title == String(localized: "Remove saved key")
+                    })
+                    #expect(removeKey.isEnabled)
+                    removeKey.performClick(nil)
+                } else {
+                    let key = try #require(controls.compactMap { $0 as? NSSecureTextField }.first)
+                    key.stringValue = "replacement"
+                    controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: key))
+                }
+                let save = try #require(controls.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") })
+                save.performClick(nil)
+                let credentials = try settings.credentials(for: address)
+                #expect(credentials.key == (remove ? "" : "replacement"))
+                #expect(credentials.headers == (corrupt ? [:] : ["X-Tenant": "keep-header"]))
+            }
+        }
+    }
+
+    private func descendants(_ view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap { descendants($0) }
+    }
+
+}
+
+@MainActor
+private final class MemoryCredentials: AICredentialStore {
+    var items: [String: String] = [:]
+    var reads: [String] = []
+    var failedWrites: Set<String> = []
+    func readAPIKey(account: String) -> String? {
+        reads.append(account)
+        return items[account]
+    }
+    func storeAPIKey(_ value: String, account: String) throws {
+        if failedWrites.contains(account) { throw AISettingsError.keychainWriteFailed }
+        items[account] = value.isEmpty ? nil : value
+    }
+    func deleteAPIKey(account: String) { items[account] = nil }
+}
+
+@MainActor
+struct ChatTranscriptMarkdownTests {
+    @Test func assistantMarkdownHasNativeStylesWhileTheQuestionStaysLiteral() throws {
+        let answer = """
+            ## 做法
+
+            3. **先运行** `swift test`
+               - 然后检查输出
+
+            ```swift
+            let example = "**原样保留**"
+              print(example)
+            ```
+
+            更多信息见[文档](https://example.com/docs)。
+            """
+        let question = "# 用户原文 **不要改动**"
+        var renderer = ChatTranscriptRenderer()
+        let storage = NSTextStorage()
+        let state = ChatTranscriptRenderer.State(messages: [.init(role: "user", content: question),
+                                                             .init(role: "assistant", content: answer)])
+        let changed = renderer.render(state, into: storage)
+        #expect(changed)
+        let text = storage.string as NSString
+        #expect(text.contains(question))
+        #expect(!text.contains("## 做法"))
+        #expect(text.contains("3.\t先运行 swift test"))
+        #expect(text.contains("•\t然后检查输出"))
+        #expect(!text.contains("```"))
+        #expect(text.contains("let example = \"**原样保留**\"\n  print(example)"))
+        func attribute<T>(_ key: NSAttributedString.Key, at substring: String, as type: T.Type) throws -> T {
+            let location = text.range(of: substring).location
+            try #require(location != NSNotFound)
+            return try #require(storage.attribute(key, at: location, effectiveRange: nil) as? T)
+        }
+        let heading = try attribute(.font, at: "做法", as: NSFont.self)
+        let body = try attribute(.font, at: "更多信息", as: NSFont.self)
+        #expect(heading.pointSize > body.pointSize)
+        let emphasis = try attribute(.font, at: "先运行", as: NSFont.self)
+        #expect(emphasis != body)
+        #expect(try attribute(.font, at: "swift test", as: NSFont.self).isFixedPitch)
+        #expect(try attribute(.font, at: "print(example)", as: NSFont.self).isFixedPitch)
+        #expect(try attribute(.link, at: "文档", as: URL.self).absoluteString == "https://example.com/docs")
+        let item = try attribute(.paragraphStyle, at: "先运行", as: NSParagraphStyle.self)
+        let nested = try attribute(.paragraphStyle, at: "然后检查输出", as: NSParagraphStyle.self)
+        #expect(item.headIndent > item.firstLineHeadIndent)
+        #expect(nested.firstLineHeadIndent > item.firstLineHeadIndent)
+        #expect(state.messages.last?.content == answer)
+    }
+
+    @Test func streamingAndCompletedAnswersProduceTheSameLayout() {
+        var renderer = ChatTranscriptRenderer()
+        let storage = NSTextStorage()
+        let earlier: [ChatMessage] = [.init(role: "user", content: "first"), .init(role: "assistant", content: "**previous**")]
+        var state = ChatTranscriptRenderer.State(messages: earlier, pendingQuestion: "follow-up")
+        let chunks = ["# 标", "题\n\n**重", "点**\n\n``", "`swift\nlet x = ", "42\n```"]
+        for chunk in chunks {
+            state.partialAnswer += chunk
+            let changed = renderer.render(state, into: storage)
+            #expect(changed)
+            #expect(storage.string.contains("previous"))
+        }
+        let streamed = NSAttributedString(attributedString: storage)
+        state.messages += [.init(role: "user", content: "follow-up"), .init(role: "assistant", content: state.partialAnswer)]
+        state.pendingQuestion = nil
+        state.partialAnswer = ""
+        let changed = renderer.render(state, into: storage)
+        #expect(changed)
+        #expect(streamed.isEqual(to: storage))
+        let repeated = renderer.render(state, into: storage)
+        #expect(!repeated)
     }
 }

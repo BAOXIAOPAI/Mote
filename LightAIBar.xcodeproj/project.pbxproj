@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CA71C0A10000000000000003 /* ChatConversationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA71C0A10000000000000004 /* ChatConversationStore.swift */; };
+		CA71C0A10000000000000005 /* ChatConversationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA71C0A10000000000000006 /* ChatConversationTests.swift */; };
+		CA71C0A10000000000000001 /* ChatConversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA71C0A10000000000000002 /* ChatConversation.swift */; };
 		5370375E6CC943DAB194D969 /* GoogleTranslationEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4DB075E7D39407184808A1C /* GoogleTranslationEngineTests.swift */; };
 		0EFCDDA2BB6FCADEEA20F0C7 /* GoogleTranslationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A4AB511711FCAE808F40CE2 /* GoogleTranslationEngine.swift */; };
 		22F21DC20CE4BC72D001AC36 /* SettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E5537D336DEEC1B936D96B3 /* SettingsViewController.swift */; };
@@ -60,6 +63,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		CA71C0A10000000000000004 /* ChatConversationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatConversationStore.swift; sourceTree = "<group>"; };
+		CA71C0A10000000000000006 /* ChatConversationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatConversationTests.swift; sourceTree = "<group>"; };
+		CA71C0A10000000000000002 /* ChatConversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatConversation.swift; sourceTree = "<group>"; };
 		0150D98D6B12EB86FB0410CB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		1E5537D336DEEC1B936D96B3 /* SettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewController.swift; sourceTree = "<group>"; };
 		3BB0E11B08247F4CCEF59B00 /* LightAIBar.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LightAIBar.entitlements; sourceTree = "<group>"; };
@@ -148,6 +154,7 @@
 			children = (
 				CB69F24A2A147F8FED15B325 /* AISettings.swift */,
 				287283BA99A1AF0EEE4836FC /* AIChatService.swift */,
+				CA71C0A10000000000000004 /* ChatConversationStore.swift */,
 				92375AEE639DC4A151AF8B1C /* AppleTranslationEngine.swift */,
 				9B5CA0041A2B3C4D5E6F7A04 /* AppleTranslationHost.swift */,
 				7A4AB511711FCAE808F40CE2 /* GoogleTranslationEngine.swift */,
@@ -215,6 +222,7 @@
 			children = (
 				EAC9720D2BE50110A642324E /* SupportedLanguage.swift */,
 				D8A64AABB61630466EC570E5 /* TranslationRecord.swift */,
+				CA71C0A10000000000000002 /* ChatConversation.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -223,6 +231,7 @@
 			isa = PBXGroup;
 			children = (
 				60435F4447AB7896C56D9581 /* ChatSessionTests.swift */,
+				CA71C0A10000000000000006 /* ChatConversationTests.swift */,
 				4BC108A4D12416F9EBECE6CC /* AIChatServiceTests.swift */,
 				F4DB075E7D39407184808A1C /* GoogleTranslationEngineTests.swift */,
 			);
@@ -336,6 +345,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				86BBCEE62AF71ACF2CF309EC /* ChatSessionTests.swift in Sources */,
+				CA71C0A10000000000000005 /* ChatConversationTests.swift in Sources */,
 				035D19A984477D6AFA36BE4C /* AIChatServiceTests.swift in Sources */,
 				5370375E6CC943DAB194D969 /* GoogleTranslationEngineTests.swift in Sources */,
 			);
@@ -349,6 +359,7 @@
 				1DCD3815CDED19FD9F86F1AC /* AIChatViewController.swift in Sources */,
 				E08ECE5684B0575360D69BD4 /* AISettings.swift in Sources */,
 				86A27CF48E174D444F1482FC /* AIChatService.swift in Sources */,
+				CA71C0A10000000000000003 /* ChatConversationStore.swift in Sources */,
 				F7FD42AB8D5ECFA68AFCE322 /* AppDelegate.swift in Sources */,
 				E7B12DDA91E97DA6063B5308 /* AppSettings.swift in Sources */,
 				D9ED0C6A58CD895CD0D7DDF6 /* AppState.swift in Sources */,
@@ -368,6 +379,7 @@
 				830718572CC720CB2968C055 /* TranslationEngineProtocol.swift in Sources */,
 				7549869EFC93129DE856E9BC /* TranslationManager.swift in Sources */,
 				95C5F7560B6F4C313474E68A /* TranslationRecord.swift in Sources */,
+				CA71C0A10000000000000001 /* ChatConversation.swift in Sources */,
 				9B5CA0011A2B3C4D5E6F7A01 /* GrowingTextView.swift in Sources */,
 				3A08D0A58805DEA0C8309A0B /* TranslationViewController.swift in Sources */,
 				9F23B840CD09664DF23089A3 /* UIHelpers.swift in Sources */,

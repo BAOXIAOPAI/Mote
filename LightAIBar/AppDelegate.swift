@@ -14,10 +14,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             let storeURL = Self.resolveStoreURL()
             let config = ModelConfiguration(url: storeURL)
-            container = try ModelContainer(for: TranslationRecord.self, configurations: config)
+            container = try ModelContainer(for: TranslationRecord.self, ChatConversation.self, configurations: config)
         } catch {
             let config = ModelConfiguration(isStoredInMemoryOnly: true)
-            container = try! ModelContainer(for: TranslationRecord.self, configurations: config)
+            container = try! ModelContainer(for: TranslationRecord.self, ChatConversation.self, configurations: config)
         }
 
         settings.loadSavedLanguages(into: appState)

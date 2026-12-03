@@ -2,6 +2,13 @@ import AppKit
 import SwiftData
 
 final class HistoryViewController: NSViewController {
+    var onSelectConversation: ((ChatConversation) -> Void)?
+    var onDeleteConversations: ((Set<UUID>) -> Void)?
+
+    private enum HistoryKind: Equatable { case chat, translation }
+
+    private var kind = HistoryKind.chat
+    private var kindPicker: ModernSegmentedControl!
     private var searchField: SearchPillField!
     private var tableView: NSTableView!
     private var scrollView: NSScrollView!
@@ -12,19 +19,14 @@ final class HistoryViewController: NSViewController {
 
     private var allRecords: [TranslationRecord] = []
     private var filteredRecords: [TranslationRecord] = []
-    private var searchText: String = "" {
-        didSet { applyFilter() }
-    }
+    private var allConversations: [ChatConversation] = []
+    private var filteredConversations: [ChatConversation] = []
+    private var searchText = "" { didSet { applyFilter() } }
 
     private var appState: AppState { SharedEnvironment.shared.appState }
-    private var modelContext: ModelContext {
-        SharedEnvironment.shared.modelContainer.mainContext
-    }
+    private var modelContext: ModelContext { SharedEnvironment.shared.modelContainer.mainContext }
+    private var chatStore: ChatConversationStore { ChatConversationStore(context: modelContext) }
 
-    /// Softened "destructive red" for the Clear All footer button. Tuned per
-    /// appearance — a deep brick red in light mode and a muted warmer red in
-    /// dark mode — so the tint reads as destructive without the orangey glow
-    /// of `.systemRed` against the popover's vibrancy material.
     private static let destructiveTint = NSColor(name: "LightAIBar.HistoryDestructive") { appearance in
         let isDark = appearance.bestMatch(from: [.darkAqua, .vibrantDark]) != nil
         return isDark
@@ -41,12 +43,8 @@ final class HistoryViewController: NSViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(reloadRecords),
-            name: .translationHistoryDidChange,
-            object: nil
-        )
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadRecords), name: .translationHistoryDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadRecords), name: .chatHistoryDidChange, object: nil)
         reloadRecords()
     }
 
@@ -55,42 +53,33 @@ final class HistoryViewController: NSViewController {
         reloadRecords()
     }
 
-    // MARK: - Layout
-
     private func buildLayout() {
-        // NSSearchField's bezel is drawn outside NSCell.draw on modern macOS,
-        // so overriding the cell's draw methods doesn't intercept the white
-        // pill. Instead, roll our own pill: translucent rounded background,
-        // magnifier glyph, borderless NSTextField for input. Same silhouette
-        // as the stock search field, but the fill blends with the popover's
-        // vibrancy material instead of reading as a bright white card.
+        kindPicker = ModernSegmentedControl(labels: [String(localized: "Quick Ask"), String(localized: "Translate")])
+        kindPicker.selectedSegment = 0
+        kindPicker.translatesAutoresizingMaskIntoConstraints = false
+        kindPicker.onSelectionChange = { [weak self] index in
+            guard let self else { return }
+            self.kind = index == 0 ? .chat : .translation
+            self.applyFilter()
+        }
+
         searchField = SearchPillField()
         searchField.placeholderString = String(localized: "Search history…")
         searchField.translatesAutoresizingMaskIntoConstraints = false
-        searchField.onTextChange = { [weak self] text in
-            self?.searchText = text
-        }
+        searchField.onTextChange = { [weak self] text in self?.searchText = text }
 
         tableView = NSTableView()
         tableView.headerView = nil
         tableView.rowHeight = 64
         tableView.intercellSpacing = NSSize(width: 0, height: 0)
-        // `.plain` + clear background lets the popover's vibrancy material show
-        // through. `.inset` draws its own opaque backdrop that makes the History
-        // tab look noticeably darker/flatter than the Translate tab.
         tableView.style = .plain
         tableView.backgroundColor = .clear
         tableView.selectionHighlightStyle = .regular
-        // Single-click `action` instead of a `selectionDidChange` hook: the
-        // action only fires when the row background is clicked — clicks on
-        // interactive subviews (like the per-row delete button) are consumed
-        // by those controls and don't open the record.
         tableView.target = self
         tableView.action = #selector(rowClicked)
         tableView.dataSource = self
         tableView.delegate = self
-
-        let col = NSTableColumn(identifier: .init("record"))
+        let col = NSTableColumn(identifier: .init("history"))
         col.resizingMask = .autoresizingMask
         tableView.addTableColumn(col)
 
@@ -111,18 +100,11 @@ final class HistoryViewController: NSViewController {
         countLabel.translatesAutoresizingMaskIntoConstraints = false
 
         clearAllButton = NSButton()
-        let trashConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
         clearAllButton.image = NSImage(systemSymbolName: "trash", accessibilityDescription: String(localized: "Clear All"))?
-            .withSymbolConfiguration(trashConfig)
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
         clearAllButton.imagePosition = .imageOnly
         clearAllButton.isBordered = false
         clearAllButton.bezelStyle = .shadowlessSquare
-        // Straight `.systemRed` reads as too saturated / orangey against the
-        // popover's vibrancy material — it calls more attention than a
-        // tucked-away footer control should. Use a custom darker red tuned per
-        // appearance: a brick red in light mode (deep, grounded), a softened
-        // red in dark mode (enough luminance to stay legible on the dark
-        // material without glowing).
         clearAllButton.contentTintColor = Self.destructiveTint
         clearAllButton.toolTip = String(localized: "Clear All")
         clearAllButton.target = self
@@ -138,6 +120,7 @@ final class HistoryViewController: NSViewController {
         footer.spacing = 8
         footer.translatesAutoresizingMaskIntoConstraints = false
 
+        view.addSubview(kindPicker)
         view.addSubview(searchField)
         view.addSubview(scrollView)
         view.addSubview(emptyLabel)
@@ -145,86 +128,80 @@ final class HistoryViewController: NSViewController {
         view.addSubview(footer)
 
         NSLayoutConstraint.activate([
-            searchField.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
+            kindPicker.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
+            kindPicker.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            kindPicker.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            searchField.topAnchor.constraint(equalTo: kindPicker.bottomAnchor, constant: 8),
             searchField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             searchField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-
             scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 8),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomDivider.topAnchor),
-
             emptyLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
-
             bottomDivider.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -4),
             bottomDivider.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bottomDivider.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             bottomDivider.heightAnchor.constraint(equalToConstant: 1),
-
             footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             footer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6),
             footer.heightAnchor.constraint(equalToConstant: 22),
-
             view.heightAnchor.constraint(equalToConstant: 280),
         ])
     }
 
-    // MARK: - Data
-
     @objc private func reloadRecords() {
-        let descriptor = FetchDescriptor<TranslationRecord>(
-            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
-        )
-        let fetched = (try? modelContext.fetch(descriptor)) ?? []
-        // Favorited rows float to the top in favorited-at ascending order
-        // (earlier favorites above later ones, per product spec). Unfavorited
-        // rows follow in the default timestamp-descending order from the
-        // fetch.
-        let favorited = fetched
-            .filter { $0.favoritedAt != nil }
-            .sorted { ($0.favoritedAt ?? .distantPast) < ($1.favoritedAt ?? .distantPast) }
-        let unfavorited = fetched.filter { $0.favoritedAt == nil }
-        allRecords = favorited + unfavorited
+        let translations = (try? modelContext.fetch(FetchDescriptor<TranslationRecord>(sortBy: [SortDescriptor(\.timestamp, order: .reverse)]))) ?? []
+        allRecords = Self.favoritesFirst(translations, favorite: \.favoritedAt)
+        do {
+            allConversations = try chatStore.conversations()
+        } catch {
+            showHistoryError(error)
+        }
         applyFilter()
+    }
+
+    private static func favoritesFirst<T>(_ records: [T], favorite: KeyPath<T, Date?>) -> [T] {
+        let favorited = records.filter { $0[keyPath: favorite] != nil }
+            .sorted { ($0[keyPath: favorite] ?? .distantPast) < ($1[keyPath: favorite] ?? .distantPast) }
+        let recent = records.filter { $0[keyPath: favorite] == nil }
+        return favorited + recent
     }
 
     private func applyFilter() {
         let query = searchText.lowercased()
-        if query.isEmpty {
-            filteredRecords = allRecords
-        } else {
-            filteredRecords = allRecords.filter {
-                $0.sourceText.lowercased().contains(query) ||
-                $0.targetText.lowercased().contains(query)
-            }
+        filteredRecords = query.isEmpty ? allRecords : allRecords.filter {
+            $0.sourceText.localizedCaseInsensitiveContains(query) || $0.targetText.localizedCaseInsensitiveContains(query)
+        }
+        filteredConversations = query.isEmpty ? allConversations : allConversations.filter { conversation in
+            conversation.title.localizedCaseInsensitiveContains(query) ||
+                conversation.modelName.localizedCaseInsensitiveContains(query) ||
+                conversation.messages.contains { $0.content.localizedCaseInsensitiveContains(query) }
         }
         tableView.reloadData()
-        emptyLabel.stringValue = searchText.isEmpty
-            ? String(localized: "No History")
-            : String(localized: "No Results")
-        emptyLabel.isHidden = !filteredRecords.isEmpty
-        countLabel.stringValue = String(format: String(localized: "%lld records"), allRecords.count)
-        // Clear-all doesn't touch favorited rows, so when every remaining
-        // record is favorited the button would be a visible no-op — hide it
-        // in that state (and when the list is empty) to match the affordance
-        // to what it actually does.
-        clearAllButton.isHidden = !allRecords.contains { $0.favoritedAt == nil }
-        // When the entire history is empty, the search pill and the footer
-        // count both read as visual noise around the "No History" label —
-        // collapse them so the empty state is just the centered label.
-        let hasAny = !allRecords.isEmpty
+        updateSummary()
+    }
+
+    private func updateSummary() {
+        let count = kind == .chat ? allConversations.count : allRecords.count
+        let filteredCount = kind == .chat ? filteredConversations.count : filteredRecords.count
+        emptyLabel.stringValue = searchText.isEmpty ? String(localized: "No History") : String(localized: "No Results")
+        emptyLabel.isHidden = filteredCount > 0
+        countLabel.stringValue = kind == .chat
+            ? String(format: String(localized: "%lld chats"), count)
+            : String(format: String(localized: "%lld records"), count)
+        let hasUnfavorited = kind == .chat
+            ? allConversations.contains { $0.favoritedAt == nil }
+            : allRecords.contains { $0.favoritedAt == nil }
+        clearAllButton.isHidden = !hasUnfavorited
+        let hasAny = count > 0
         searchField.isHidden = !hasAny
         countLabel.isHidden = !hasAny
         bottomDivider.isHidden = !hasAny
     }
 
-    /// Focus the search pill. Called when the History tab becomes visible so
-    /// the user can start searching immediately. Deferred a runloop tick so
-    /// `view.window` is wired up even on the first swap into the tab.
-    /// The pill collapses on an empty history, so bail quietly in that case
-    /// rather than grabbing focus for a hidden control.
     func focusSearchField() {
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.searchField.isHidden, self.view.window != nil else { return }
@@ -232,92 +209,132 @@ final class HistoryViewController: NSViewController {
         }
     }
 
-    // MARK: - Actions
-
     @objc private func rowClicked() {
-        let idx = tableView.clickedRow
-        guard idx >= 0, idx < filteredRecords.count else { return }
-        openRecord(filteredRecords[idx])
+        let index = tableView.clickedRow
+        if kind == .chat {
+            guard filteredConversations.indices.contains(index) else { return }
+            onSelectConversation?(filteredConversations[index])
+        } else {
+            guard filteredRecords.indices.contains(index) else { return }
+            openRecord(filteredRecords[index])
+        }
     }
 
     private func deleteRecord(_ record: TranslationRecord) {
         modelContext.delete(record)
         try? modelContext.save()
-        // The in-flight typing session may be holding a reference to this
-        // row; force the next translation to create a fresh row.
         SharedEnvironment.shared.translationManager.endCurrentSession()
+        reloadRecords()
+    }
+
+    private func deleteConversation(_ conversation: ChatConversation) {
+        do {
+            let deleted = try chatStore.delete([conversation.id])
+            onDeleteConversations?(deleted)
+        } catch {
+            showHistoryError(error)
+        }
         reloadRecords()
     }
 
     @objc private func clearAll() {
-        for record in allRecords where record.favoritedAt == nil {
-            modelContext.delete(record)
+        if kind == .chat {
+            do {
+                let deleted = try chatStore.deleteUnfavorited()
+                onDeleteConversations?(deleted)
+            } catch {
+                showHistoryError(error)
+            }
+        } else {
+            for record in allRecords where record.favoritedAt == nil { modelContext.delete(record) }
+            try? modelContext.save()
+            SharedEnvironment.shared.translationManager.endCurrentSession()
         }
-        try? modelContext.save()
-        SharedEnvironment.shared.translationManager.endCurrentSession()
         reloadRecords()
     }
 
-    /// Toggle favorite state on a record. Intentionally does NOT call
-    /// `reloadRecords()` — per product spec, the row stays where it is in the
-    /// current view and only jumps to the top the next time the history tab
-    /// is opened (or otherwise refreshed via `viewWillAppear` /
-    /// `translationHistoryDidChange`). The cell updates its own star glyph.
     private func toggleFavorite(_ record: TranslationRecord) {
         record.favoritedAt = record.favoritedAt == nil ? Date() : nil
         try? modelContext.save()
+        updateSummary()
+    }
+
+    private func toggleFavorite(_ conversation: ChatConversation) {
+        do {
+            try chatStore.toggleFavorite(conversation)
+        } catch {
+            showHistoryError(error)
+        }
+        // 保留当前行的位置，仅更新「清空未收藏」按钮；下次打开历史再排序。
+        updateSummary()
+    }
+
+    private func showHistoryError(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Could not update chat history.")
+        alert.informativeText = error.localizedDescription
+        if let window = view.window { alert.beginSheetModal(for: window) }
+        else { alert.runModal() }
     }
 
     private func openRecord(_ record: TranslationRecord) {
-        // Flag the $inputText / $engineList subscribers to skip translation
-        // for this tick. Those subscribers dispatch their "should I translate?"
-        // check onto the main queue after the sink fires synchronously, so we
-        // re-enable the flag via a follow-up main-queue async block —
-        // guaranteed to run after every sink-scheduled block from this fill.
         appState.isReplayingContent = true
         SharedEnvironment.shared.translationManager.cancelTranslation()
-        // Restoring a row isn't a continuation of whatever session was in
-        // flight — if the user edits the restored text, that edit should
-        // start a brand new session instead of mutating an unrelated row.
         SharedEnvironment.shared.translationManager.endCurrentSession()
-
         let settings = SharedEnvironment.shared.appSettings
         appState.sourceLanguage = record.source
         appState.targetLanguage = record.target
         settings.sourceLanguage = record.source
         settings.targetLanguage = record.target
-
         appState.inputText = record.sourceText
         appState.outputText = record.targetText
         appState.currentEngineType = record.engine
         appState.isTranslating = false
         appState.error = nil
         appState.activeTab = .translate
-        DispatchQueue.main.async { [weak self] in
-            self?.appState.isReplayingContent = false
-        }
+        DispatchQueue.main.async { [weak self] in self?.appState.isReplayingContent = false }
     }
 }
 
 extension HistoryViewController: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int {
-        filteredRecords.count
+        kind == .chat ? filteredConversations.count : filteredRecords.count
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        if kind == .chat {
+            let conversation = filteredConversations[row]
+            let cell = ChatHistoryCell()
+            cell.configure(with: conversation)
+            cell.onDelete = { [weak self, weak cell] in
+                guard let self, let cell else { return }
+                let index = self.tableView.row(for: cell)
+                guard self.filteredConversations.indices.contains(index) else { return }
+                self.deleteConversation(self.filteredConversations[index])
+            }
+            cell.onFavoriteToggle = { [weak self, weak cell] in
+                guard let self, let cell else { return }
+                let index = self.tableView.row(for: cell)
+                guard self.filteredConversations.indices.contains(index) else { return }
+                let item = self.filteredConversations[index]
+                self.toggleFavorite(item)
+                cell.setFavorited(item.favoritedAt != nil)
+            }
+            return cell
+        }
         let cell = HistoryRowCell()
         cell.configure(with: filteredRecords[row])
         cell.onDelete = { [weak self, weak cell] in
             guard let self, let cell else { return }
-            let idx = self.tableView.row(for: cell)
-            guard idx >= 0, idx < self.filteredRecords.count else { return }
-            self.deleteRecord(self.filteredRecords[idx])
+            let index = self.tableView.row(for: cell)
+            guard self.filteredRecords.indices.contains(index) else { return }
+            self.deleteRecord(self.filteredRecords[index])
         }
         cell.onFavoriteToggle = { [weak self, weak cell] in
             guard let self, let cell else { return }
-            let idx = self.tableView.row(for: cell)
-            guard idx >= 0, idx < self.filteredRecords.count else { return }
-            let record = self.filteredRecords[idx]
+            let index = self.tableView.row(for: cell)
+            guard self.filteredRecords.indices.contains(index) else { return }
+            let record = self.filteredRecords[index]
             self.toggleFavorite(record)
             cell.setFavorited(record.favoritedAt != nil)
         }
@@ -326,10 +343,101 @@ extension HistoryViewController: NSTableViewDataSource, NSTableViewDelegate {
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let rowView = HistorySeparatorRowView()
-        // Each row draws its own leading edge separator (a hairline at its
-        // top). Row 0 skips it so the list doesn't get a stray line above the
-        // first entry — the search bar already provides that visual boundary.
         rowView.drawsTopSeparator = row > 0
         return rowView
+    }
+}
+
+private final class ChatHistoryCell: NSTableCellView {
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let previewLabel = NSTextField(labelWithString: "")
+    private let detailLabel = NSTextField(labelWithString: "")
+    private let favoriteButton = NSButton()
+    private let deleteButton = NSButton()
+    var onDelete: (() -> Void)?
+    var onFavoriteToggle: (() -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        [titleLabel, previewLabel, detailLabel, favoriteButton, deleteButton].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
+        titleLabel.font = .preferredFont(forTextStyle: .callout)
+        titleLabel.textColor = .labelColor
+        titleLabel.lineBreakMode = .byTruncatingTail
+        previewLabel.font = .preferredFont(forTextStyle: .callout)
+        previewLabel.textColor = .secondaryLabelColor
+        previewLabel.lineBreakMode = .byTruncatingTail
+        detailLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize - 1)
+        detailLabel.textColor = .tertiaryLabelColor
+
+        configureButton(favoriteButton, symbol: "star", title: String(localized: "Favorite"), action: #selector(favoriteTapped))
+        configureButton(deleteButton, symbol: "xmark.circle.fill", title: String(localized: "Delete"), action: #selector(deleteTapped))
+        addSubview(titleLabel)
+        addSubview(previewLabel)
+        addSubview(detailLabel)
+        addSubview(favoriteButton)
+        addSubview(deleteButton)
+        NSLayoutConstraint.activate([
+            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            titleLabel.trailingAnchor.constraint(equalTo: favoriteButton.leadingAnchor, constant: -6),
+            previewLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 3),
+            previewLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            previewLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
+            detailLabel.topAnchor.constraint(equalTo: previewLabel.bottomAnchor, constant: 3),
+            detailLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            detailLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            detailLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
+            favoriteButton.trailingAnchor.constraint(equalTo: deleteButton.leadingAnchor, constant: -4),
+            favoriteButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            favoriteButton.widthAnchor.constraint(equalToConstant: 16),
+            favoriteButton.heightAnchor.constraint(equalToConstant: 16),
+            deleteButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            deleteButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            deleteButton.widthAnchor.constraint(equalToConstant: 16),
+            deleteButton.heightAnchor.constraint(equalToConstant: 16),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func configureButton(_ button: NSButton, symbol: String, title: String, action: Selector) {
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
+        button.imagePosition = .imageOnly
+        button.isBordered = false
+        button.bezelStyle = .shadowlessSquare
+        button.contentTintColor = .tertiaryLabelColor
+        button.toolTip = title
+        button.target = self
+        button.action = action
+    }
+
+    func configure(with conversation: ChatConversation) {
+        titleLabel.stringValue = conversation.title
+        previewLabel.stringValue = conversation.messages.last?.content ?? ""
+        detailLabel.stringValue = [conversation.modelName, Self.relativeTime(conversation.updatedAt)].filter { !$0.isEmpty }.joined(separator: " · ")
+        setFavorited(conversation.favoritedAt != nil)
+    }
+
+    func setFavorited(_ favorited: Bool) {
+        let title = favorited ? String(localized: "Unfavorite") : String(localized: "Favorite")
+        favoriteButton.image = NSImage(systemSymbolName: favorited ? "star.fill" : "star", accessibilityDescription: title)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: favorited ? .bold : .regular))
+        favoriteButton.contentTintColor = favorited ? .systemYellow : .tertiaryLabelColor
+        favoriteButton.toolTip = title
+    }
+
+    @objc private func deleteTapped() { onDelete?() }
+    @objc private func favoriteTapped() { onFavoriteToggle?() }
+
+    private static let formatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter
+    }()
+
+    private static func relativeTime(_ date: Date) -> String {
+        abs(Date().timeIntervalSince(date)) < 60 ? String(localized: "Just now") : formatter.localizedString(for: date, relativeTo: Date())
     }
 }

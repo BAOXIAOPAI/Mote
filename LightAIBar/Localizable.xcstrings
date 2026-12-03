@@ -646,10 +646,10 @@
         }
       }
     },
-    "Enter a question of up to 4,000 characters." : {
+    "Enter a non-empty question." : {
       "localizations" : {
         "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "请输入问题，每次最多 4,000 字。" }
+          "stringUnit" : { "state" : "translated", "value" : "请输入问题内容。" }
         }
       }
     },
@@ -723,10 +723,10 @@
         }
       }
     },
-    "Follow-ups include up to the last 6 rounds · New Chat starts over" : {
+    "Follow-ups include the full conversation · New Chat starts over" : {
       "localizations" : {
         "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "追问最多附带最近 6 轮对话 · 点「新对话」重新开始" }
+          "stringUnit" : { "state" : "translated", "value" : "追问会附带完整对话 · 点「新对话」重新开始" }
         }
       }
     },
@@ -744,11 +744,43 @@
         }
       }
     },
-    "Your question and recent messages go to the AI service you configured. The conversation stays in memory until you quit." : {
+    "Your questions and conversation are sent to your configured AI service. Chat history is stored locally until you delete it." : {
       "localizations" : {
         "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "问题和最近的对话会发送给你配置的 AI 服务。对话只保存在内存中，退出应用后清空。" }
+          "stringUnit" : { "state" : "translated", "value" : "问题和对话会发送给你配置的 AI 服务。快问历史保存在本机，直到你将其删除。" }
         }
+      }
+    },
+    "Could not save chat history: %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Could not save chat history: %@" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "无法保存快问历史：%@" } }
+      }
+    },
+    "Could not update chat history." : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Could not update chat history." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "无法更新快问历史。" } }
+      }
+    },
+    "Quick Ask" : {
+      "localizations" : {
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "快问" } }
+      }
+    },
+    "Select AI profile" : {
+      "localizations" : {
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "选择 AI 配置" } }
+      }
+    },
+    "Manage API settings…" : {
+      "localizations" : {
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "管理 API 设置…" } }
+      }
+    },
+    "%lld chats" : {
+      "localizations" : {
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "%lld 个会话" } }
       }
     },
     "You" : {
@@ -772,10 +804,10 @@
         }
       }
     },
-    "Chat sends your question and recent messages. Test Connection sends only a fixed sample." : {
+    "Chat sends your question and full conversation. Test Connection sends only a fixed sample." : {
       "localizations" : {
         "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "快问会发送你的问题和最近的对话。测试连接只发送固定示例。" }
+          "stringUnit" : { "state" : "translated", "value" : "快问会发送你的问题和完整对话。测试连接只发送固定示例。" }
         }
       }
     },
@@ -820,7 +852,510 @@
           "stringUnit" : { "state" : "translated", "value" : "交换语言" }
         }
       }
+    },
+  "Configure a valid AI service URL, model, and required credentials in Settings first." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "请先在 AI 设置中填写有效的服务地址、模型和所需凭据。" }
+      }
     }
+  },
+  "Enter a valid HTTPS API URL. Enable local HTTP explicitly for an HTTP service." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "请输入有效的 HTTPS API 地址。使用 HTTP 服务时，请明确启用本地网络 HTTP。" }
+      }
+    }
+  },
+  "One or more custom HTTP headers are invalid or conflict with a built-in header." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "一个或多个自定义请求头格式无效，或与内置请求头冲突。" }
+      }
+    }
+  },
+  "The AI service returned an error during streaming." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "AI 服务在流式响应中返回了错误。" }
+      }
+    }
+  },
+  "New Profile" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "新配置" }
+      }
+    }
+  },
+  "Default" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "默认配置" }
+      }
+    }
+  },
+  "Remove saved key" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "移除已保存的密钥" }
+      }
+    }
+  },
+  "Allow plain HTTP for this service" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "允许此服务使用明文 HTTP" }
+      }
+    }
+  },
+  "Stream answers as they arrive" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "边生成边显示回答" }
+      }
+    }
+  },
+  "Use an OpenAI-compatible Chat Completions service. Chat uses the selected profile. Translate keeps its existing engines." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "使用兼容 OpenAI Chat Completions 的服务。快问使用当前配置，翻译继续使用原有引擎。" }
+      }
+    }
+  },
+  "API base URL or complete Chat Completions URL" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "API 基础地址或完整 Chat Completions 地址" }
+      }
+    }
+  },
+  "Model ID or deployment name" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "模型 ID 或部署名称" }
+      }
+    }
+  },
+  "Enter a new key to replace the saved key" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "输入新密钥以替换已保存的密钥" }
+      }
+    }
+  },
+  "Saved key in Keychain" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "密钥已保存在钥匙串" }
+      }
+    }
+  },
+  "Enter API key" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "输入 API 密钥" }
+      }
+    }
+  },
+  "Additional headers (one per line, Name: Value)" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "额外请求头（每行一个，格式为 Name: Value）" }
+      }
+    }
+  },
+  "No output limit" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "不限制输出长度" }
+      }
+    }
+  },
+  "Output token limit" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "输出 token 上限" }
+      }
+    }
+  },
+  "Instructions role" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "指令角色" }
+      }
+    }
+  },
+  "Timeout in seconds" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "超时秒数" }
+      }
+    }
+  },
+  "Optional" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "可选" }
+      }
+    }
+  },
+  "POST  " : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "POST  " }
+      }
+    }
+  },
+  "The URL contains invalid settings. Check its path and query parameters." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "地址包含无效设置，请检查路径和查询参数。" }
+      }
+    }
+  },
+  "Saved. The current conversation is unchanged." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "已保存，当前对话会继续保留。" }
+      }
+    }
+  },
+  "The service returned a complete answer. Save to use this profile." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "服务已返回完整回答。保存后即可使用此配置。" }
+      }
+    }
+  },
+  "Fetching models…" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "正在获取模型列表…" }
+      }
+    }
+  },
+  "The service returned no models. Enter a model ID manually." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "服务未返回模型，请手动输入模型 ID。" }
+      }
+    }
+  },
+  "Select a model or keep editing its ID." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "请选择模型，或继续手动编辑模型 ID。" }
+      }
+    }
+  },
+  "Save changes before switching profiles?" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "切换配置前要保存更改吗？" }
+      }
+    }
+  },
+  "Discard" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "放弃更改" }
+      }
+    }
+  },
+  "New AI profile" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "新建 AI 配置" }
+      }
+    }
+  },
+  "Give this API configuration a short name." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "为这套 API 配置起一个简短名称。" }
+      }
+    }
+  },
+  "For example, Local model" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "例如：本地模型" }
+      }
+    }
+  },
+  "Keep at least one profile." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "至少保留一套配置。" }
+      }
+    }
+  },
+  "Delete this profile?" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "删除这套配置？" }
+      }
+    }
+  },
+  "Its service settings will be removed. Keychain credentials stay available to profiles using the same service origin." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "将删除此配置。密钥保存在钥匙串，并按配置和服务来源隔离。" }
+      }
+    }
+  },
+  "Model not set" : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "尚未设置模型" }
+      }
+    }
+  },
+  "Authentication failed (HTTP 401)." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "认证失败（HTTP 401）。" }
+      }
+    }
+  },
+  "The service rate limit was reached (HTTP 429)." : {
+    "localizations" : {
+      "zh-Hans" : {
+        "stringUnit" : { "state" : "translated", "value" : "服务触发限流（HTTP 429）。" }
+      }
+    }
+  },
+  "Authentication": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "认证方式"
+        }
+      }
+    }
+  },
+  "Authentication failed.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "认证失败。"
+        }
+      }
+    }
+  },
+  "Bearer token": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Bearer 令牌"
+        }
+      }
+    }
+  },
+  "Cancel": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "取消"
+        }
+      }
+    }
+  },
+  "Create": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "创建"
+        }
+      }
+    }
+  },
+  "Enter a positive whole number for the output limit.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "输出 token 上限须为正整数。"
+        }
+      }
+    }
+  },
+  "Enter a timeout from 1 to 600 seconds.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "超时时间须为 1 至 600 秒。"
+        }
+      }
+    }
+  },
+  "Enter the final API URL for this redirect.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "服务返回重定向，请填写最终 API 地址。"
+        }
+      }
+    }
+  },
+  "Fetch models": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "获取模型"
+        }
+      }
+    }
+  },
+  "Its settings and saved credentials will be removed.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "将删除此配置及其保存在钥匙串中的凭据。"
+        }
+      }
+    }
+  },
+  "No authentication": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "无需认证"
+        }
+      }
+    }
+  },
+  "Omit instructions": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "省略指令消息"
+        }
+      }
+    }
+  },
+  "Save changes to this profile?": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "保存对此配置的更改？"
+        }
+      }
+    }
+  },
+  "Select a model": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "选择模型"
+        }
+      }
+    }
+  },
+  "Stored in Keychain per service origin. The saved value is never displayed here.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "密钥按配置和服务来源保存在钥匙串中，已保存的值不会回显。"
+        }
+      }
+    }
+  },
+  "The model reached its output limit before completing the answer.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "模型已达到输出上限，回答尚未完成。"
+        }
+      }
+    }
+  },
+  "The model returned reasoning without a final answer. Check the output limit or choose another model.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "模型仅返回了推理过程。请检查输出上限，或更换模型。"
+        }
+      }
+    }
+  },
+  "The provider filtered the answer.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "服务商过滤了回答。"
+        }
+      }
+    }
+  },
+  "The service rate limit was reached.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "服务已限流。"
+        }
+      }
+    }
+  },
+  "This endpoint has no standard models URL. Enter the model ID manually.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "无法从此地址推导模型列表地址。请手动填写模型 ID。"
+        }
+      }
+    }
+  },
+  "Use the URL exactly as entered": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "直接使用填写的完整 URL"
+        }
+      }
+    }
+  },
+  "api-key header": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "api-key 请求头"
+        }
+      }
+    }
+  },
+  "macOS blocked plain HTTP for this host. Use HTTPS or enter its local network address.": {
+    "localizations": {
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "macOS 阻止了此主机的明文 HTTP 连接。请使用 HTTPS 或填写局域网地址。"
+        }
+      }
+    }
+  }
   },
   "version" : "1.0"
 }

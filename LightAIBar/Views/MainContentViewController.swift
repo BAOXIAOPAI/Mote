@@ -31,6 +31,14 @@ final class MainContentViewController: NSViewController {
         addChild(translationVC)
         addChild(historyVC)
         addChild(settingsVC)
+        historyVC.onSelectConversation = { [weak self] conversation in
+            guard let self else { return }
+            self.chatVC.restoreConversation(conversation)
+            self.appState.activeTab = .chat
+        }
+        historyVC.onDeleteConversations = { [weak self] identifiers in
+            self?.chatVC.forgetConversations(identifiers)
+        }
 
         // @Published replays its current value on subscribe, so this also
         // shows the initial tab. Child views load lazily on first display,

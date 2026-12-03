@@ -15,6 +15,10 @@ struct AIChatServiceTests {
             ("https://example.com/v1", "https://example.com/v1/chat/completions"),
             ("https://example.com/api/chat/completions", "https://example.com/api/chat/completions"),
             ("https://example.com/api/chat/completions/", "https://example.com/api/chat/completions"),
+            ("https://example.com/openai/deployments/chat/chat/completions?api-version=2024-10-21",
+             "https://example.com/openai/deployments/chat/chat/completions?api-version=2024-10-21"),
+            ("https://example.com/openai/v1?api-version=preview",
+             "https://example.com/openai/v1/chat/completions?api-version=preview"),
         ]
         for (base, expected) in pairs {
             #expect(try configuration(baseURL: base).endpointURL().absoluteString == expected)
@@ -42,6 +46,17 @@ struct AIChatServiceTests {
             _ = try await streamChat(configuration: config)
             #expect(ChatEndpointURLProtocol.capturedRequest?.value(forHTTPHeaderField: "Authorization") == nil)
         }
+    }
+
+    @Test func allowsPrivateNetworkHTTPOnlyWhenExplicitlyEnabled() async throws {
+        let config = AIConfiguration(baseURL: "http://192.168.1.40:11434/v1", model: "local-model", apiKey: "",
+                                     authentication: .none, allowsInsecureHTTP: true)
+        ChatEndpointURLProtocol.configure(body: completion(content: "OK"))
+        _ = try await streamChat(configuration: config)
+        #expect(ChatEndpointURLProtocol.capturedRequest?.url?.host == "192.168.1.40")
+        let disabled = AIConfiguration(baseURL: config.baseURL, model: config.model, apiKey: "",
+                                       authentication: .none)
+        await #expect(throws: AIServiceError.invalidEndpoint) { try await streamChat(configuration: disabled) }
     }
 
     @Test func requiresRemoteKeyButAllowsSavingConfigurationAfterKeyRemoval() throws {
@@ -88,11 +103,44 @@ struct AIChatServiceTests {
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(json["model"] as? String == "test-model")
         #expect(json["stream"] as? Bool == true)
-        #expect(json["max_tokens"] as? Int == 2_048)
+        #expect(json["max_tokens"] == nil)
+        #expect(json["max_completion_tokens"] == nil)
         let sent = try #require(json["messages"] as? [[String: String]])
         #expect(sent.count == 4)
         #expect(sent.first?["role"] == "system")
         #expect(Array(sent.dropFirst()) == messages.map { ["role": $0.role, "content": $0.content] })
+    }
+
+    @Test func requestSupportsAlternateAuthenticationHeadersAndTokenLimitFields() async throws {
+        let apiKeyConfiguration = AIConfiguration(baseURL: "https://example.com/v1", model: "model", apiKey: "secret-key",
+                                                  authentication: .apiKey,
+                                                  customHeaders: ["HTTP-Referer": "https://lingobar.example", "X-Title": "LingoBar"],
+                                                  maxOutputTokens: 900, tokenLimitField: .maxCompletionTokens)
+        ChatEndpointURLProtocol.configure(body: completion(content: "OK"))
+        _ = try await streamChat(configuration: apiKeyConfiguration)
+        let request = try #require(ChatEndpointURLProtocol.capturedRequest)
+        #expect(request.value(forHTTPHeaderField: "api-key") == "secret-key")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(request.value(forHTTPHeaderField: "HTTP-Referer") == "https://lingobar.example")
+        #expect(request.value(forHTTPHeaderField: "X-Title") == "LingoBar")
+        let body = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["max_completion_tokens"] as? Int == 900)
+        #expect(json["max_tokens"] == nil)
+    }
+
+    @Test func requestCanDisableStreamingAndOmitSystemMessage() async throws {
+        let config = AIConfiguration(baseURL: "https://example.com/v1", model: "model", apiKey: "test-key",
+                                     streaming: false, systemRole: .none)
+        ChatEndpointURLProtocol.configure(body: completion(content: "whole answer"))
+        #expect(try await streamChat(configuration: config) == [.delta("whole answer"), .finished(reason: "stop")])
+        let request = try #require(ChatEndpointURLProtocol.capturedRequest)
+        #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
+        let body = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["stream"] as? Bool == false)
+        let messages = try #require(json["messages"] as? [[String: String]])
+        #expect(messages == [["role": "user", "content": "hello"]])
     }
 
     @Test func chatStreamHandlesCRLFAndUnterminatedLastLine() async throws {
@@ -110,6 +158,17 @@ struct AIChatServiceTests {
             data: {invalid trailing data}
             """)
         #expect(try await streamChat() == [.delta("第一行"), .delta("\n第二行"), .finished(reason: "stop")])
+    }
+
+    @Test func chatStreamDecodesMultilineDataEventsAndIgnoresReasoningContent() async throws {
+        ChatEndpointURLProtocol.configure(eventStream: """
+            data: {"choices":[{"delta":{"reasoning_content":"private thought",
+            data: "content":"visible answer"},"finish_reason":"stop"}]}
+
+            data: [DONE]
+
+            """)
+        #expect(try await streamChat() == [.delta("visible answer"), .finished(reason: "stop")])
     }
 
     @Test func chatStreamThatStopsBeforeDoneOrFinishReasonIsRejected() async throws {
@@ -146,7 +205,7 @@ struct AIChatServiceTests {
             }
             Issue.record("Expected the provider error to end the stream")
         } catch {
-            #expect(error as? AIServiceError == .serverError)
+            #expect(error as? AIServiceError == .providerFailure(detail: "server_error: secret-provider-detail"))
         }
         #expect(received == [.delta("开头")])
 
@@ -158,10 +217,15 @@ struct AIChatServiceTests {
     }
 
     @Test func chatStreamMapsHTTPAndTransportFailures() async {
-        for (status, expected) in [(401, AIServiceError.unauthorized), (403, .unauthorized), (429, .rateLimited), (500, .serverError), (302, .serverError)] {
+        for status in [401, 403, 429, 404, 500, 302] {
             ChatEndpointURLProtocol.configure(status: status, body: "secret-provider-detail")
-            await #expect(throws: expected) { try await streamChat() }
-            #expect(!expected.localizedDescription.contains("secret-provider-detail"))
+            do {
+                _ = try await streamChat()
+                Issue.record("Expected HTTP \(status) to fail")
+            } catch {
+                #expect(error as? AIServiceError == .httpFailure(statusCode: status, detail: "secret-provider-detail"))
+                #expect(!error.localizedDescription.contains("test-key"))
+            }
         }
         ChatEndpointURLProtocol.configure(error: .timedOut)
         await #expect(throws: AIServiceError.timedOut) { try await streamChat() }
@@ -171,16 +235,66 @@ struct AIChatServiceTests {
         await #expect(throws: CancellationError.self) { try await streamChat() }
     }
 
-    @Test func chatRejectsEmptyOversizedOrNonUserInputWithoutSendingRequest() async {
-        let inputs: [[ChatMessage]] = [
+    @Test func nonStreamingRequestReportsBoundedRedactedHTTPErrorDetails() async {
+        let config = AIConfiguration(baseURL: "https://example.com/v1", model: "model", apiKey: "secret-key",
+                                     authentication: .apiKey, customHeaders: ["X-Tenant": "tenant-secret"], streaming: false)
+        ChatEndpointURLProtocol.configure(status: 400,
+                                          body: #"{"error":{"code":"model_not_found","message":"missing model secret-key tenant-secret"}}"#)
+        do {
+            _ = try await streamChat(configuration: config)
+            Issue.record("Expected the request to fail")
+        } catch {
+            #expect(error as? AIServiceError == .httpFailure(
+                statusCode: 400,
+                detail: "model_not_found: missing model [redacted] [redacted]"
+            ))
+            #expect(!error.localizedDescription.contains("secret-key"))
+            #expect(!error.localizedDescription.contains("tenant-secret"))
+        }
+    }
+
+    @Test func rejectsInvalidCustomHeadersBeforeSendingRequest() async {
+        for headers in [
+            ["X-Tenant": "bad\nvalue"],
+            ["Authorization": "Bearer override"],
+            ["bad name": "value"],
+            ["X-Tenant\n": "value"],
+            ["X-Tenant": "bad\u{0}value"],
+        ] {
+            let config = AIConfiguration(baseURL: "https://example.com/v1", model: "model", apiKey: "key", customHeaders: headers)
+            await #expect(throws: AIServiceError.invalidHeader) { try await streamChat(configuration: config) }
+        }
+        #expect(ChatEndpointURLProtocol.capturedRequest == nil)
+    }
+
+    @Test func fetchesModelsFromCompatibleEndpoint() async throws {
+        let service = makeChatService()
+        let config = AIConfiguration(baseURL: "https://example.com/openai/v1?api-version=preview",
+                                     model: "", apiKey: "key")
+        ChatEndpointURLProtocol.configure(body: #"{"data":[{"id":"model-b"},{"id":"model-a"}]}"#)
+        #expect(try await service.models(configuration: config) == ["model-a", "model-b"])
+        #expect(ChatEndpointURLProtocol.capturedRequest?.httpMethod == "GET")
+        #expect(ChatEndpointURLProtocol.capturedRequest?.url?.path == "/openai/v1/models")
+        #expect(ChatEndpointURLProtocol.capturedRequest?.url?.query == "api-version=preview")
+    }
+
+    @Test func chatRejectsOnlyEmptyOrNonUserInputAndSendsLongQuestionsIntact() async throws {
+        for messages in [
             [], [ChatMessage(role: "user", content: " \n ")],
-            [ChatMessage(role: "user", content: String(repeating: "问", count: 4_001))],
             [ChatMessage(role: "user", content: "hello"), ChatMessage(role: "assistant", content: "hi")],
-        ]
-        for messages in inputs {
+        ] {
             await #expect(throws: ChatError.invalidInput) { try await streamChat(messages) }
         }
         #expect(ChatEndpointURLProtocol.capturedRequest == nil)
+
+        let longQuestion = String(repeating: "长问题", count: 2_000)
+        ChatEndpointURLProtocol.configure(body: completion(content: "OK"))
+        #expect(try await streamChat([ChatMessage(role: "user", content: longQuestion)]) == [.delta("OK"), .finished(reason: "stop")])
+        let body = try #require(ChatEndpointURLProtocol.capturedRequest?.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let sent = try #require(json["messages"] as? [[String: String]])
+        #expect(sent.last?["content"] == longQuestion)
+        #expect(AIChatService.maxResponseBytes == 8 * 1_024 * 1_024)
     }
 
     /// `reply` backs Test Connection: it joins the streamed text and accepts only a complete answer.
@@ -196,17 +310,201 @@ struct AIChatServiceTests {
 
             """)
         #expect(try await service.reply(to: question, configuration: configuration()) == "OK")
-        for events in [
-            #"data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}"#,
-            #"data: {"choices":[{"delta":{"content":"hidden"},"finish_reason":"content_filter"}]}"#,
-            #"data: {"choices":[{"delta":{"content":" "},"finish_reason":"stop"}]}"#,
-            "data: [DONE]",
-        ] {
+        let incomplete: [(String, ChatError)] = [
+            (#"data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}"#, .outputLimit),
+            (#"data: {"choices":[{"delta":{"content":"hidden"},"finish_reason":"content_filter"}]}"#, .filtered),
+            (#"data: {"choices":[{"delta":{"content":" "},"finish_reason":"stop"}]}"#, .invalidResponse),
+            ("data: [DONE]", .invalidResponse),
+        ]
+        for (events, error) in incomplete {
             ChatEndpointURLProtocol.configure(eventStream: events + "\n\n")
-            await #expect(throws: ChatError.invalidResponse) {
+            await #expect(throws: error) {
                 try await service.reply(to: question, configuration: configuration())
             }
         }
+    }
+
+    @Test func exactGatewayURLPreservesEscapesQueryAndTrailingSlash() async throws {
+        let address = "https://gateway.example/tenant%2Fblue/invoke/?route=a%2Bb&api-version=preview"
+        let config = AIConfiguration(baseURL: address, model: "m", apiKey: "", authentication: .none,
+                                     customHeaders: ["Authorization": "Basic example"], useExactURL: true)
+        _ = try await streamChat(configuration: config)
+        #expect(ChatEndpointURLProtocol.capturedRequest?.url?.absoluteString == address)
+        #expect(ChatEndpointURLProtocol.capturedRequest?.value(forHTTPHeaderField: "Authorization") == "Basic example")
+        await #expect(throws: ChatError.modelsUnavailable) { try await makeChatService().models(configuration: config) }
+    }
+
+    @Test func redirectsKeepPostBodyOnlyAtTheSameOrigin() throws {
+        var post = URLRequest(url: URL(string: "https://example.com/v1")!)
+        post.httpMethod = "POST"
+        post.httpBody = Data("question".utf8)
+        post.setValue("Bearer test", forHTTPHeaderField: "Authorization")
+        let next = URLRequest(url: URL(string: "https://EXAMPLE.com:443/next")!)
+        for code in [307, 308] {
+            let request = try #require(ChatSameOriginRedirectDelegate.redirectedRequest(original: post, proposed: next, status: code))
+            #expect(request.url == next.url)
+            #expect(request.httpMethod == "POST")
+            #expect(request.httpBody == post.httpBody)
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test")
+        }
+        for code in [301, 302, 303] {
+            #expect(ChatSameOriginRedirectDelegate.redirectedRequest(original: post, proposed: next, status: code) == nil)
+        }
+        for url in ["http://example.com/path", "https://example.com:8443/path", "https://other.example/path"] {
+            #expect(ChatSameOriginRedirectDelegate.redirectedRequest(original: post, proposed: URLRequest(url: URL(string: url)!), status: 307) == nil)
+        }
+    }
+
+    @Test func reasoningOnlyResponsesExplainMissingAnswerAndProtectReasoning() async {
+        ChatEndpointURLProtocol.configure(eventStream: "\u{FEFF}data: " + #"{"choices":[{"delta":{"reasoning_content":"private"},"finish_reason":"length"}]}"# + "\r\r")
+        await #expect(throws: ChatError.reasoningOnly) { try await streamChat() }
+        ChatEndpointURLProtocol.configure(body: #"{"choices":[{"message":{"reasoning_content":"private"},"finish_reason":"length"}]}"#)
+        await #expect(throws: ChatError.reasoningOnly) { try await streamChat() }
+    }
+
+    @Test func customHeaderValuesAreRedactedInStreamAndJSONErrors() async {
+        let config = AIConfiguration(baseURL: "https://example.com", model: "m", apiKey: "sample-key",
+                                     customHeaders: ["X-Tenant": "sample-tenant"])
+        let error = #"{"error":{"code":403,"message":"sample-key sample-tenant"}}"#
+        let expected = AIServiceError.providerFailure(detail: "403: [redacted] [redacted]")
+        ChatEndpointURLProtocol.configure(eventStream: "data: " + error + "\r")
+        await #expect(throws: expected) { try await streamChat(configuration: config) }
+        ChatEndpointURLProtocol.configure(body: error)
+        await #expect(throws: expected) { try await streamChat(configuration: config) }
+    }
+
+    @Test func acceptsResponsesLargerThanTheOld256KBLimitInBothModes() async throws {
+        let answer = String(repeating: "回答", count: 60_000)
+        ChatEndpointURLProtocol.configure(body: completion(content: answer))
+        #expect(try await streamChat() == [.delta(answer), .finished(reason: "stop")])
+
+        let event: [String: Any] = ["choices": [["delta": ["content": answer], "finish_reason": "stop"]]]
+        let payload = String(decoding: try JSONSerialization.data(withJSONObject: event), as: UTF8.self)
+        ChatEndpointURLProtocol.configure(eventStream: "data: " + payload + "\n\n", partSize: 16_384)
+        #expect(try await streamChat() == [.delta(answer), .finished(reason: "stop")])
+    }
+
+    @Test func contextWindowErrorsKeepTheFullReadableReasonWithoutCredentials() async throws {
+        let reason = String(repeating: "context window details; ", count: 1_000) + "reduce the input tokens"
+        #expect(reason.utf8.count > 16_384)
+        let error: [String: Any] = ["error": ["code": "context_length_exceeded", "message": reason + " test-key"]]
+        ChatEndpointURLProtocol.configure(status: 400, body: String(decoding: try JSONSerialization.data(withJSONObject: error), as: UTF8.self))
+        do {
+            _ = try await streamChat()
+            Issue.record("Expected context-window failure")
+        } catch {
+            #expect(error.localizedDescription.contains(reason))
+            #expect(error.localizedDescription.contains("context_length_exceeded"))
+            #expect(!error.localizedDescription.contains("test-key"))
+        }
+    }
+
+    @Test func detectsJSONAndSSEWithoutTrustingContentTypeOrRequestedMode() async throws {
+        let json = "\u{FEFF} \r\n" + completion(content: "回答")
+        let sse = "\u{FEFF}data: " + #"{"choices":[{"delta":{"content":"回答"},"finish_reason":"stop"}]}"# + "\r\n\r\n"
+        for streaming in [true, false] {
+            var config = configuration()
+            config.streaming = streaming
+            for type in [nil, "text/plain", "application/json", "text/event-stream"] as [String?] {
+                for body in [json, sse] {
+                    ChatEndpointURLProtocol.configure(body: body, contentType: type)
+                    #expect(try await streamChat(configuration: config) == [.delta("回答"), .finished(reason: "stop")])
+                }
+            }
+        }
+    }
+
+    @Test func enforcesTheExact8MBWireLimitForJSONAndSSE() async throws {
+        let limit = AIChatService.maxResponseBytes
+        let jsonOverhead = completion(content: "").utf8.count
+        let eventPrefix = #"data: {"choices":[{"delta":{"content":""#
+        let eventSuffix = #""},"finish_reason":"stop"}]}"# + "\n"
+        for isSSE in [false, true] {
+            let overhead = isSSE ? eventPrefix.utf8.count + eventSuffix.utf8.count : jsonOverhead
+            let answer = String(repeating: "x", count: limit - overhead)
+            let body = isSSE ? eventPrefix + answer + eventSuffix : completion(content: answer)
+            #expect(body.utf8.count == limit)
+            ChatEndpointURLProtocol.configure(body: body, contentType: isSSE ? "text/event-stream" : "application/json")
+            #expect(try await streamChat() == [.delta(answer), .finished(reason: "stop")])
+            let oversized = isSSE ? eventPrefix + answer + "x" + eventSuffix : completion(content: answer + "x")
+            ChatEndpointURLProtocol.configure(body: oversized, contentType: isSSE ? "text/event-stream" : "application/json")
+            await #expect(throws: ChatError.invalidResponse) { try await streamChat() }
+        }
+    }
+
+    @Test func eventStreamCountsKeepAlivesTowardThe8MBLimit() async {
+        let comments = String(repeating: ": ping\n", count: AIChatService.maxResponseBytes / 7 + 1)
+        ChatEndpointURLProtocol.configure(eventStream: comments + "data: [DONE]\n")
+        await #expect(throws: ChatError.invalidResponse) { try await streamChat() }
+    }
+
+    @Test func modelsMapsFailuresThatArriveAfterTheHTTPHeaders() async {
+        let cases: [(URLError.Code, any Error)] = [(.timedOut, AIServiceError.timedOut),
+                                                   (.notConnectedToInternet, AIServiceError.networkError),
+                                                   (.appTransportSecurityRequiresSecureConnection, AIServiceError.transportSecurity),
+                                                   (.cancelled, CancellationError())]
+        for (code, expected) in cases {
+            ChatEndpointURLProtocol.configure(body: #"{"data":[]}"#, bodyError: code)
+            do {
+                _ = try await makeChatService().models(configuration: configuration())
+                Issue.record("Expected the body transfer to fail")
+            } catch {
+                if expected is CancellationError {
+                    #expect(error is CancellationError)
+                } else {
+                    #expect(error as? AIServiceError == expected as? AIServiceError)
+                }
+            }
+        }
+    }
+
+    @Test func invalidLimitsExplainTheActualSettingWithoutSending() async {
+        for timeout in [0, 601, .nan, .infinity] as [TimeInterval] {
+            var config = configuration()
+            config.timeoutInterval = timeout
+            await #expect(throws: AIServiceError.invalidTimeout) { try await streamChat(configuration: config) }
+            await #expect(throws: AIServiceError.invalidTimeout) { try await makeChatService().models(configuration: config) }
+        }
+        var config = configuration()
+        config.maxOutputTokens = 0
+        await #expect(throws: AIServiceError.invalidTokenLimit) { try await streamChat(configuration: config) }
+        #expect(ChatEndpointURLProtocol.capturedRequest == nil)
+    }
+
+    @Test func alreadyCancelledCallsDoNotStartRequestsOrReportAnEmptyAnswer() async {
+        let service = makeChatService()
+        let config = configuration()
+        let reply = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await service.reply(to: [.init(role: "user", content: "hello")], configuration: config)
+        }
+        await #expect(throws: CancellationError.self) { try await reply.value }
+        let models = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await service.models(configuration: config)
+        }
+        await #expect(throws: CancellationError.self) { try await models.value }
+        #expect(ChatEndpointURLProtocol.capturedRequest == nil)
+    }
+
+    @Test func cancellingAnInFlightReplyStopsTheUnderlyingTransfer() async throws {
+        ChatEndpointURLProtocol.configure(body: "", contentType: "text/event-stream", waitsForCancellation: true)
+        let service = makeChatService()
+        let config = configuration()
+        let task = Task { try await service.reply(to: [.init(role: "user", content: "hello")], configuration: config) }
+        defer { task.cancel() }
+        try await waitForProtocol { ChatEndpointURLProtocol.capturedRequest != nil }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        try await waitForProtocol { ChatEndpointURLProtocol.stoppedCount > 0 }
+    }
+
+    private func waitForProtocol(_ predicate: @Sendable () -> Bool) async throws {
+        for _ in 0..<200 {
+            if predicate() { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(predicate(), "URLProtocol did not reach the expected state")
     }
 
     private func streamChat(
@@ -285,10 +583,10 @@ struct AIChatServiceTests {
             var decoder = ChatEventStreamDecoder()
             #expect(throws: ChatError.invalidResponse, "\(line)") { try decoder.decode(line: line) }
         }
-        for line in [#"data: {"error":{"message":"secret-provider-detail","code":500}}"#,
-                     #"data: {"error":"quota exceeded"}"#] {
+        for (line, detail) in [(#"data: {"error":{"message":"secret-provider-detail","code":500}}"#, "500: secret-provider-detail"),
+                               (#"data: {"error":"quota exceeded"}"#, "quota exceeded")] {
             var decoder = ChatEventStreamDecoder()
-            #expect(throws: AIServiceError.serverError, "\(line)") { try decoder.decode(line: line) }
+            #expect(throws: AIServiceError.providerFailure(detail: detail), "\(line)") { try decoder.decode(line: line) }
         }
     }
 
@@ -311,25 +609,34 @@ struct AIChatServiceTests {
 private final class ChatEndpointURLProtocol: URLProtocol, @unchecked Sendable {
     private struct Stub: Sendable {
         var status = 200
-        var contentType = "application/json"
+        var contentType: String? = "application/json"
         var body = #"{"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]}"#
         /// Bytes per delivered part, so a streamed body can arrive in pieces.
         var partSize = Int.max
         var error: URLError.Code?
+        var bodyError: URLError.Code?
+        var waitsForCancellation = false
     }
 
     private static let requestLock = OSAllocatedUnfairLock<URLRequest?>(initialState: nil)
     private static let stubLock = OSAllocatedUnfairLock(initialState: Stub())
+    private static let stoppedLock = OSAllocatedUnfairLock(initialState: 0)
 
     static var capturedRequest: URLRequest? { requestLock.withLock { $0 } }
+    static var stoppedCount: Int { stoppedLock.withLock { $0 } }
 
     static func reset() {
         requestLock.withLock { $0 = nil }
         stubLock.withLock { $0 = Stub() }
+        stoppedLock.withLock { $0 = 0 }
     }
 
-    static func configure(status: Int = 200, body: String) {
-        stubLock.withLock { $0 = Stub(status: status, body: body) }
+    static func configure(status: Int = 200, body: String, contentType: String? = "application/json",
+                          bodyError: URLError.Code? = nil, waitsForCancellation: Bool = false) {
+        stubLock.withLock {
+            $0 = Stub(status: status, contentType: contentType, body: body,
+                      bodyError: bodyError, waitsForCancellation: waitsForCancellation)
+        }
     }
 
     /// A `text/event-stream` response delivered `partSize` bytes at a time.
@@ -365,12 +672,14 @@ private final class ChatEndpointURLProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(error))
             return
         }
+        let headers = stub.contentType.map { ["Content-Type": $0] } ?? [:]
         guard let url = request.url,
-              let response = HTTPURLResponse(url: url, statusCode: stub.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": stub.contentType]) else {
+              let response = HTTPURLResponse(url: url, statusCode: stub.status, httpVersion: "HTTP/1.1", headerFields: headers) else {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if stub.waitsForCancellation { return }
         let body = Data(stub.body.utf8)
         var offset = 0
         repeat {
@@ -378,8 +687,12 @@ private final class ChatEndpointURLProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didLoad: body.subdata(in: offset..<offset + count))
             offset += count
         } while offset < body.count
-        client?.urlProtocolDidFinishLoading(self)
+        if let error = stub.bodyError {
+            client?.urlProtocol(self, didFailWithError: URLError(error))
+        } else {
+            client?.urlProtocolDidFinishLoading(self)
+        }
     }
 
-    override func stopLoading() {}
+    override func stopLoading() { Self.stoppedLock.withLock { $0 += 1 } }
 }

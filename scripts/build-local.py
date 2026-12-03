@@ -32,7 +32,7 @@ def main():
     tests=WORK/'Tests/LightAIBarTests'
     tests.mkdir(parents=True,exist_ok=True)
     for file in (ROOT/'LightAIBarTests').glob('*.swift'):
-        if 'import Testing' in file.read_text(): shutil.copy2(file,tests/file.name)
+        shutil.copy2(file,tests/file.name)
     (WORK/'Package.swift').write_text('''// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
@@ -49,7 +49,7 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
     developer=subprocess.check_output(['xcode-select','-p'],text=True).strip()
     if 'CommandLineTools' in developer:
         plugins=pathlib.Path('/Applications/Swift Playground.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins')
-        for name in ['SwiftData','Previews']:
+        for name in ['SwiftData','Previews','Foundation']:
             plugin=plugins/f'lib{name}Macros.dylib'
             if not plugin.exists(): raise SystemExit('Full app compilation requires Xcode or the Apple macros bundled in Swift Playground.')
             command+=['-Xswiftc','-load-plugin-library','-Xswiftc',plugin]

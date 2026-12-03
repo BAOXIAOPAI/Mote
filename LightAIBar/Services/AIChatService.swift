@@ -7,10 +7,14 @@ struct ChatMessage: Codable, Sendable, Equatable {
 }
 
 enum ChatError: LocalizedError, Equatable {
-    case invalidInput, invalidResponse
+    case invalidInput, invalidResponse, reasoningOnly, modelsUnavailable, outputLimit, filtered
     var errorDescription: String? {
         switch self {
-        case .invalidInput: String(localized: "Enter a question of up to 4,000 characters.")
+        case .outputLimit: String(localized: "The model reached its output limit before completing the answer.")
+        case .filtered: String(localized: "The provider filtered the answer.")
+        case .reasoningOnly: String(localized: "The model returned reasoning without a final answer. Check the output limit or choose another model.")
+        case .modelsUnavailable: String(localized: "This endpoint has no standard models URL. Enter the model ID manually.")
+        case .invalidInput: String(localized: "Enter a non-empty question.")
         case .invalidResponse: String(localized: "The AI service did not return a complete answer. Try again or check the model setting.")
         }
     }
@@ -26,8 +30,11 @@ enum ChatStreamEvent: Sendable, Equatable {
 struct AIChatService: Sendable {
     var session: URLSession = .shared
 
-    /// Upper bound for one answer, one raw event line, and a non-streamed response body.
-    static let maxResponseBytes = 262_144
+    /// Extreme safety cap for one streamed or non-streamed response body.
+    static let maxResponseBytes = 8 * 1_024 * 1_024
+    // Context-window errors can include long token diagnostics. Apply the same
+    // extreme safety cap instead of dropping every detail above 16 KB.
+    static let maxErrorResponseBytes = maxResponseBytes
 
     private static let systemPrompt = "You are a helpful quick-answer assistant in a small macOS menu-bar window. Respond in the user's language. Lead with the answer and be concise by default; expand when requested. Use readable short paragraphs and preserve code when useful."
 
@@ -49,103 +56,293 @@ struct AIChatService: Sendable {
 
     /// The complete answer, for callers that don't show progress (Test Connection).
     func reply(to messages: [ChatMessage], configuration: AIConfiguration) async throws -> String {
+        try Task.checkCancellation()
         var answer = ""
         var reason: String?
         for try await event in stream(messages, configuration: configuration) {
+            try Task.checkCancellation()
             switch event {
             case .delta(let text): answer += text
             case .finished(let finish): reason = finish
             }
         }
+        try Task.checkCancellation()
         let content = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        if reason == "length" { throw ChatError.outputLimit }
+        if reason == "content_filter" { throw ChatError.filtered }
         guard !content.isEmpty, reason == nil || reason == "stop" else { throw ChatError.invalidResponse }
         return content
     }
 
     private func send(_ messages: [ChatMessage], configuration: AIConfiguration,
                       emit: (ChatStreamEvent) -> Void) async throws {
+        try Task.checkCancellation()
         guard let last = messages.last, last.role == "user",
-              !last.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              last.content.count <= 4_000 else { throw ChatError.invalidInput }
+              !last.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ChatError.invalidInput }
         var request = URLRequest(url: try configuration.endpointURL())
+        guard configuration.timeoutInterval >= 1, configuration.timeoutInterval <= 600 else {
+            throw AIServiceError.invalidTimeout
+        }
+        try applyHeaders(configuration, to: &request)
+        let secrets = configuration.redactedValues
         request.httpMethod = "POST"
-        request.timeoutInterval = 60
+        request.timeoutInterval = configuration.timeoutInterval
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("text/event-stream, application/json", forHTTPHeaderField: "Accept")
-        let key = configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-        let system = ChatMessage(role: "system", content: Self.systemPrompt)
-        request.httpBody = try JSONEncoder().encode(Request(
-            model: configuration.model.trimmingCharacters(in: .whitespacesAndNewlines),
-            messages: [system] + messages
-        ))
+        request.setValue(configuration.streaming ? "text/event-stream, application/json" : "application/json",
+                         forHTTPHeaderField: "Accept")
+        var requestMessages = messages
+        if configuration.systemRole != .none {
+            let role = configuration.systemRole == .developer ? "developer" : "system"
+            requestMessages.insert(ChatMessage(role: role, content: Self.systemPrompt), at: 0)
+        }
+        var body: [String: Any] = [
+            "model": configuration.model.trimmingCharacters(in: .whitespacesAndNewlines),
+            "messages": requestMessages.map { ["role": $0.role, "content": $0.content] },
+            "stream": configuration.streaming,
+        ]
+        if let limit = configuration.maxOutputTokens {
+            guard limit > 0 else { throw AIServiceError.invalidTokenLimit }
+            body[configuration.tokenLimitField.rawValue] = limit
+        }
+        guard JSONSerialization.isValidJSONObject(body) else { throw ChatError.invalidInput }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
-            // Avoid forwarding the API key or the conversation to a redirected endpoint.
-            (bytes, response) = try await session.bytes(for: request, delegate: ChatNoRedirectDelegate())
+            try Task.checkCancellation()
+            // Restrict redirects to the same origin so credentials and chat context stay private.
+            (bytes, response) = try await session.bytes(for: request, delegate: ChatSameOriginRedirectDelegate())
         } catch {
             throw Self.transportError(error)
         }
         // Stops the transfer when we return or throw before the body ends.
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse else { throw ChatError.invalidResponse }
-        switch http.statusCode {
-        case 200...299: break
-        case 401, 403: throw AIServiceError.unauthorized
-        case 429: throw AIServiceError.rateLimited
-        default: throw AIServiceError.serverError
-        }
-        let contentType = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
         do {
-            if contentType.contains("json") {
-                // Some compatible servers ignore `stream` and send one JSON body.
-                try await readCompletion(from: bytes, emit: emit)
-            } else {
-                try await readEvents(from: bytes, emit: emit)
-            }
+            try await checkStatus(http, bytes: bytes, secrets: secrets)
+            try await readResponse(from: bytes, secrets: secrets, emit: emit)
         } catch {
             throw Self.transportError(error)
         }
     }
 
-    private func readEvents(from bytes: URLSession.AsyncBytes, emit: (ChatStreamEvent) -> Void) async throws {
-        var decoder = ChatEventStreamDecoder()
-        var line: [UInt8] = []
-        for try await byte in bytes {
-            guard byte == UInt8(ascii: "\n") else {
-                line.append(byte)
-                guard line.count <= Self.maxResponseBytes else { throw ChatError.invalidResponse }
-                continue
+    /// Gateways may ignore `stream`, omit Content-Type, or label SSE as JSON.
+    /// Inspect the first non-whitespace byte without buffering an entire stream.
+    private func readResponse(from bytes: URLSession.AsyncBytes, secrets: [String], emit: (ChatStreamEvent) -> Void) async throws {
+        try Task.checkCancellation()
+        var iterator = bytes.makeAsyncIterator()
+        var prefix = Data()
+        let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
+        while let byte = try await iterator.next() {
+            prefix.append(byte)
+            guard prefix.count <= Self.maxResponseBytes else { throw ChatError.invalidResponse }
+            if prefix.count % 4_096 == 0 { try Task.checkCancellation() }
+            if prefix.count <= bom.count, prefix.elementsEqual(bom.prefix(prefix.count)) { continue }
+            if [9, 10, 13, 32].contains(byte) { continue }
+            if byte == 123 || byte == 91 {
+                let body = try await readBody(from: &iterator, prefix: prefix, limit: Self.maxResponseBytes + 1)
+                guard body.count <= Self.maxResponseBytes else { throw ChatError.invalidResponse }
+                try readCompletion(body, secrets: secrets, emit: emit)
+            } else {
+                try await readEvents(from: &iterator, prefix: prefix, secrets: secrets, emit: emit)
             }
-            if let text = try decoder.decode(line: Self.text(of: line)) { emit(.delta(text)) }
-            line.removeAll(keepingCapacity: true)
-            if decoder.isDone { break }
+            return
         }
-        if !line.isEmpty, let text = try decoder.decode(line: Self.text(of: line)) { emit(.delta(text)) }
-        // A stream that stops before "[DONE]" or a finish reason was cut off.
+        try Task.checkCancellation()
+        throw ChatError.invalidResponse
+    }
+
+    private func readEvents(from iterator: inout URLSession.AsyncBytes.Iterator, prefix: Data,
+                            secrets: [String], emit: (ChatStreamEvent) -> Void) async throws {
+        var decoder = ChatEventStreamDecoder(secrets: secrets)
+        var line: [UInt8] = []
+        var payload = ""
+        var firstLine = true
+        var afterCR = false
+        var receivedResponseBytes = 0
+
+        func consumeLine() throws {
+            var text = String(decoding: line, as: UTF8.self)
+            line.removeAll(keepingCapacity: true)
+            if firstLine {
+                firstLine = false
+                if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+            }
+            if text.hasPrefix("data:") {
+                var value = text.dropFirst(5)
+                if value.first == " " { value = value.dropFirst() }
+                if !payload.isEmpty { payload.append("\n") }
+                payload.append(contentsOf: value)
+                guard payload.utf8.count <= Self.maxResponseBytes else { throw ChatError.invalidResponse }
+                // Some gateways omit blank delimiters between complete JSON chunks.
+                let trimmed = value.trimmingCharacters(in: .whitespaces)
+                guard trimmed == "[DONE]" || (trimmed.hasSuffix("}") &&
+                    (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) != nil) else { return }
+            } else if !text.isEmpty {
+                return
+            }
+            if let delta = try decoder.decode(eventData: [payload]) { emit(.delta(delta)) }
+            payload = ""
+        }
+
+        func consumeByte(_ byte: UInt8) throws -> Bool {
+            receivedResponseBytes += 1
+            guard receivedResponseBytes <= Self.maxResponseBytes else { throw ChatError.invalidResponse }
+            if receivedResponseBytes % 4_096 == 0 { try Task.checkCancellation() }
+            if afterCR && byte == 10 { afterCR = false; return false }
+            afterCR = byte == 13
+            if byte == 10 || afterCR {
+                try consumeLine()
+                return decoder.isDone || decoder.finishReason != nil
+            }
+            line.append(byte)
+            return false
+        }
+
+        var finished = false
+        for byte in prefix {
+            if try consumeByte(byte) { finished = true; break }
+        }
+        while !finished, let byte = try await iterator.next() {
+            finished = try consumeByte(byte)
+        }
+        try Task.checkCancellation()
+        if !line.isEmpty { try consumeLine() }
+        if !payload.isEmpty, let delta = try decoder.decode(eventData: [payload]) { emit(.delta(delta)) }
         guard decoder.isDone || decoder.finishReason != nil else { throw ChatError.invalidResponse }
+        if decoder.hasOnlyReasoning { throw ChatError.reasoningOnly }
         emit(.finished(reason: decoder.finishReason))
     }
 
-    private func readCompletion(from bytes: URLSession.AsyncBytes, emit: (ChatStreamEvent) -> Void) async throws {
-        var body = Data()
-        for try await byte in bytes {
-            body.append(byte)
-            guard body.count <= Self.maxResponseBytes else { throw ChatError.invalidResponse }
-        }
+    private func readCompletion(_ body: Data, secrets: [String], emit: (ChatStreamEvent) -> Void) throws {
+        try Task.checkCancellation()
+        try Self.checkProviderError(body, secrets: secrets)
         guard let completion = try? JSONDecoder().decode(Response.self, from: body),
               let choice = completion.choices.first else { throw ChatError.invalidResponse }
         if let content = choice.message.content, !content.isEmpty { emit(.delta(content)) }
+        if (choice.message.content ?? "").isEmpty, !(choice.message.reasoning_content ?? "").isEmpty { throw ChatError.reasoningOnly }
         emit(.finished(reason: choice.finish_reason))
     }
 
-    /// A line without its terminator. Splitting on "\n" never cuts a UTF-8 sequence.
-    private static func text(of line: [UInt8]) -> String {
-        let end = line.last == UInt8(ascii: "\r") ? line.count - 1 : line.count
-        return String(decoding: line[..<end], as: UTF8.self)
+    /// Performs the optional OpenAI-compatible GET /models call used by settings.
+    func models(configuration: AIConfiguration) async throws -> [String] {
+        try Task.checkCancellation()
+        guard configuration.timeoutInterval >= 1, configuration.timeoutInterval <= 600 else {
+            throw AIServiceError.invalidTimeout
+        }
+        guard var components = URLComponents(url: try configuration.endpointURL(requireModel: false), resolvingAgainstBaseURL: false),
+              components.percentEncodedPath.hasSuffix("/chat/completions") else { throw ChatError.modelsUnavailable }
+        components.percentEncodedPath = String(components.percentEncodedPath.dropLast("/chat/completions".count)) + "/models"
+        guard let url = components.url else { throw AIServiceError.invalidEndpoint }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = configuration.timeoutInterval
+        try applyHeaders(configuration, to: &request)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytes, response) = try await session.bytes(for: request, delegate: ChatSameOriginRedirectDelegate())
+        } catch {
+            throw Self.transportError(error)
+        }
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse else { throw ChatError.invalidResponse }
+        let secrets = configuration.redactedValues
+        do {
+            try await checkStatus(http, bytes: bytes, secrets: secrets)
+            let data = try await readBody(from: bytes, limit: Self.maxResponseBytes + 1)
+            guard data.count <= Self.maxResponseBytes else { throw ChatError.invalidResponse }
+            try Self.checkProviderError(data, secrets: secrets)
+            guard let document = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let records = document["data"] as? [[String: Any]] else { throw ChatError.invalidResponse }
+            return Set(records.compactMap { $0["id"] as? String }.filter { !$0.isEmpty }).sorted()
+        } catch {
+            throw Self.transportError(error)
+        }
+    }
+
+    private func checkStatus(_ http: HTTPURLResponse, bytes: URLSession.AsyncBytes, secrets: [String]) async throws {
+        guard !(200...299).contains(http.statusCode) else { return }
+        try Task.checkCancellation()
+        let data = try? await readBody(from: bytes, limit: Self.maxErrorResponseBytes + 1)
+        try Task.checkCancellation()
+        let detail = data.flatMap { $0.count <= Self.maxErrorResponseBytes ? Self.errorDetail(from: $0, secrets: secrets) : nil }
+        throw AIServiceError.httpFailure(statusCode: http.statusCode, detail: detail)
+    }
+
+    private func applyHeaders(_ configuration: AIConfiguration, to request: inout URLRequest) throws {
+        let key = configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch configuration.authentication {
+        case .bearer:
+            if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        case .apiKey:
+            if !key.isEmpty { request.setValue(key, forHTTPHeaderField: "api-key") }
+        case .none:
+            break
+        }
+        for (name, value) in try configuration.validatedHeaders() {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+    }
+
+    private func readBody(from bytes: URLSession.AsyncBytes, limit: Int) async throws -> Data {
+        var iterator = bytes.makeAsyncIterator()
+        return try await readBody(from: &iterator, prefix: Data(), limit: limit)
+    }
+
+    private func readBody(from iterator: inout URLSession.AsyncBytes.Iterator, prefix: Data, limit: Int) async throws -> Data {
+        try Task.checkCancellation()
+        var body = prefix
+        while body.count < limit, let byte = try await iterator.next() {
+            body.append(byte)
+            if body.count % 4_096 == 0 { try Task.checkCancellation() }
+        }
+        try Task.checkCancellation()
+        return body
+    }
+
+    fileprivate static func errorDetail(from body: Data, secrets: [String]) -> String? {
+        guard !body.isEmpty else { return nil }
+        var detail: String?
+        if let value = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            let rawError = value["error"]
+            let error = rawError as? [String: Any] ?? value
+            let message = rawError as? String ?? error["message"] as? String
+            let code: String?
+            if let value = error["code"] as? String {
+                code = value
+            } else if let value = error["code"] as? NSNumber {
+                code = value.stringValue
+            } else {
+                code = error["type"] as? String
+            }
+            detail = [code, message].compactMap { $0 }.joined(separator: ": ")
+            if detail?.isEmpty == true { detail = nil }
+        } else {
+            detail = String(data: body, encoding: .utf8)
+        }
+        guard var detail else { return nil }
+        for secret in secrets.sorted(by: { $0.count > $1.count }) where !secret.isEmpty {
+            detail = detail.replacingOccurrences(of: secret, with: "[redacted]")
+        }
+        var scalars = String.UnicodeScalarView()
+        scalars.reserveCapacity(detail.unicodeScalars.count)
+        for scalar in detail.unicodeScalars where !CharacterSet.controlCharacters.contains(scalar) || scalar == "\n" || scalar == "\t" {
+            scalars.append(scalar)
+        }
+        detail = String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !detail.isEmpty else { return nil }
+        return detail
+    }
+
+    fileprivate static func checkProviderError(_ data: Data, secrets: [String]) throws {
+        if let document = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let error = document["error"], !(error is NSNull) {
+            throw AIServiceError.providerFailure(detail: errorDetail(from: data, secrets: secrets))
+        }
     }
 
     private static func transportError(_ error: Error) -> Error {
@@ -154,56 +351,64 @@ struct AIChatService: Sendable {
             return CancellationError()
         case let error as URLError:
             if error.code == .cancelled { return CancellationError() }
-            return error.code == .timedOut ? AIServiceError.timedOut : AIServiceError.networkError
+            if error.code == .appTransportSecurityRequiresSecureConnection { return AIServiceError.transportSecurity }
+            if error.code == .timedOut { return AIServiceError.timedOut }
+            if error.code == .notConnectedToInternet { return AIServiceError.networkError }
+            return error
         default:
             return error
         }
     }
 
-    private struct Request: Encodable {
-        let model: String
-        let messages: [ChatMessage]
-        let stream = true
-        let max_tokens = 2_048
-    }
     private struct Response: Decodable {
         let choices: [Choice]
         struct Choice: Decodable {
             let message: Message
             let finish_reason: String?
         }
-        struct Message: Decodable { let content: String? }
+        struct Message: Decodable {
+            let content: String?
+            let reasoning_content: String?
+        }
     }
 }
 
-/// Decodes the lines of an OpenAI-compatible Chat Completions event stream
-/// (`stream: true`) into answer text.
-///
-/// These servers put each JSON chunk on a single `data:` line, so every such
-/// line is decoded on its own. That also tolerates servers that leave out the
-/// blank line the event-stream format puts between events.
+/// Decodes OpenAI-compatible events, retaining only final-answer text.
 struct ChatEventStreamDecoder {
+    private let secrets: [String]
     private(set) var isDone = false
     private(set) var finishReason: String?
     private var receivedBytes = 0
+    private var sawReasoning = false
+    var hasOnlyReasoning: Bool { sawReasoning && receivedBytes == 0 }
+
+    init(secrets: [String] = []) { self.secrets = secrets }
 
     /// Decodes one line, given without its line terminator, and returns the answer text it carries.
     mutating func decode(line: String) throws -> String? {
         // Blank lines, comments such as keep-alives, and event:/id:/retry: fields carry no text.
         guard !isDone, line.hasPrefix("data:") else { return nil }
         let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-        if payload.isEmpty { return nil }
+        return try decode(eventData: [String(payload)])
+    }
+
+    mutating func decode(eventData dataLines: [String]) throws -> String? {
+        guard !isDone, !dataLines.isEmpty else { return nil }
+        let payload = dataLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !payload.isEmpty else { return nil }
         if payload == "[DONE]" {
             isDone = true
             return nil
         }
-        guard let chunk = try? JSONDecoder().decode(Chunk.self, from: Data(payload.utf8)) else {
+        let data = Data(payload.utf8)
+        try AIChatService.checkProviderError(data, secrets: secrets)
+        guard let chunk = try? JSONDecoder().decode(Chunk.self, from: data) else {
             throw ChatError.invalidResponse
         }
-        if chunk.error != nil { throw AIServiceError.serverError }
         var text = ""
         for choice in chunk.choices ?? [] where (choice.index ?? 0) == 0 {
             if let reason = choice.finish_reason { finishReason = reason }
+            if !(choice.delta?.reasoning_content ?? "").isEmpty { sawReasoning = true }
             text += choice.delta?.content ?? ""
         }
         receivedBytes += text.utf8.count
@@ -213,23 +418,35 @@ struct ChatEventStreamDecoder {
 
     private struct Chunk: Decodable {
         let choices: [Choice]?
-        let error: ProviderError?
     }
     private struct Choice: Decodable {
         let index: Int?
         let delta: Delta?
         let finish_reason: String?
     }
-    private struct Delta: Decodable { let content: String? }
-    /// Matches any value: the provider's error text is never shown to the user.
-    private struct ProviderError: Decodable {}
+    private struct Delta: Decodable {
+        let content: String?
+        let reasoning_content: String?
+    }
 }
 
-private final class ChatNoRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+final class ChatSameOriginRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    static func redirectedRequest(original: URLRequest, proposed: URLRequest, status: Int) -> URLRequest? {
+        guard let from = original.url, let to = proposed.url,
+              let scheme = from.scheme?.lowercased(), scheme == to.scheme?.lowercased(),
+              let host = from.host?.lowercased(), host == to.host?.lowercased(),
+              to.user == nil, to.password == nil,
+              (from.port ?? (scheme == "https" ? 443 : 80)) == (to.port ?? (scheme == "https" ? 443 : 80)),
+              original.httpMethod == "GET" || [307, 308].contains(status) else { return nil }
+        var next = original
+        next.url = to
+        return next
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        completionHandler(nil)
+        completionHandler(task.originalRequest.flatMap { Self.redirectedRequest(original: $0, proposed: request, status: response.statusCode) })
     }
 }
 
@@ -246,26 +463,30 @@ final class ChatSession: ObservableObject {
     /// Shown in the status line: a failure, or a notice about the last answer.
     @Published var error: String?
     @Published var draft = ""
+    /// Called synchronously after a completed turn, with the configuration
+    /// captured at send time even if the user switches profiles mid-request.
+    var onTurnCompleted: (([ChatMessage], AIConfiguration) -> Void)?
     private var task: Task<Void, Never>?
     private var requestID = UUID()
     private let stream: Stream
 
-    init(stream: @escaping Stream = { AIChatService().stream($0, configuration: $1) }) {
+    init(messages: [ChatMessage] = [], stream: @escaping Stream = { AIChatService().stream($0, configuration: $1) }) {
+        self.messages = messages
         self.stream = stream
     }
+
+    deinit { task?.cancel() }
 
     func send(configuration: AIConfiguration) {
         guard !isSending else { return }
         let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, question.count <= 4_000 else {
+        guard !question.isEmpty else {
             error = ChatError.invalidInput.localizedDescription
             return
         }
-        // Keep complete user/assistant pairs within a bounded context.
-        var context = Array(messages.suffix(12))
-        while context.reduce(question.count, { $0 + $1.content.count }) > 24_000 && context.count >= 2 {
-            context.removeFirst(2)
-        }
+        // Send the complete conversation. Context-window limits belong to the
+        // selected model; the client must not silently discard earlier turns.
+        var context = messages
         context.append(ChatMessage(role: "user", content: question))
         let submitted = context
         requestID = UUID()
@@ -280,16 +501,18 @@ final class ChatSession: ObservableObject {
             var finishReason: String?
             do {
                 for try await event in events {
+                    try Task.checkCancellation()
+                    guard let self, self.requestID == id else { return }
                     switch event {
                     case .delta(let text):
                         answer += text
-                        guard let self, self.requestID == id else { return }
                         self.partialAnswer = answer
                     case .finished(let reason):
                         finishReason = reason
                     }
                 }
                 let content = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+                if finishReason == "content_filter" { throw ChatError.filtered }
                 guard !content.isEmpty else { throw ChatError.invalidResponse }
                 let notice: String?
                 switch finishReason {
@@ -303,10 +526,12 @@ final class ChatSession: ObservableObject {
                 self.draft = ""
                 self.error = notice
                 self.finishRequest()
+                self.onTurnCompleted?(self.messages, configuration)
             } catch {
                 guard let self, !Task.isCancelled, self.requestID == id else { return }
                 self.error = error.localizedDescription
-                self.finishRequest()
+                let keepPartial = !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && finishReason == nil
+                self.finishRequest(keepPartial: keepPartial)
             }
         }
     }
@@ -326,9 +551,24 @@ final class ChatSession: ObservableObject {
         error = nil
     }
 
-    private func finishRequest() {
+    func resetForConfigurationChange() {
+        // A configuration switch affects only the next request; the visible
+        // transcript remains a single conversation across profiles/models.
+        // An in-flight turn still belongs to the configuration captured by send.
+        error = nil
+    }
+
+    func restore(messages: [ChatMessage]) {
+        stop()
+        self.messages = messages
+        draft = ""
+        error = nil
+    }
+
+    private func finishRequest(keepPartial: Bool = false) {
         task = nil
         isSending = false
+        guard !keepPartial else { return }
         pendingQuestion = nil
         partialAnswer = ""
     }
