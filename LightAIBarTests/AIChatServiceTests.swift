@@ -160,7 +160,7 @@ struct AIChatServiceTests {
         #expect(try await streamChat() == [.delta("第一行"), .delta("\n第二行"), .finished(reason: "stop")])
     }
 
-    @Test func chatStreamDecodesMultilineDataEventsAndIgnoresReasoningContent() async throws {
+    @Test func chatStreamDecodesMultilineDataEventsAndSeparatesReasoningContent() async throws {
         ChatEndpointURLProtocol.configure(eventStream: """
             data: {"choices":[{"delta":{"reasoning_content":"private thought",
             data: "content":"visible answer"},"finish_reason":"stop"}]}
@@ -168,7 +168,7 @@ struct AIChatServiceTests {
             data: [DONE]
 
             """)
-        #expect(try await streamChat() == [.delta("visible answer"), .finished(reason: "stop")])
+        #expect(try await streamChat() == [.reasoningDelta("private thought"), .delta("visible answer"), .finished(reason: "stop")])
     }
 
     @Test func chatStreamThatStopsBeforeDoneOrFinishReasonIsRejected() async throws {
@@ -355,7 +355,7 @@ struct AIChatServiceTests {
         }
     }
 
-    @Test func reasoningOnlyResponsesExplainMissingAnswerAndProtectReasoning() async {
+    @Test func reasoningOnlyResponsesExplainMissingFinalAnswer() async {
         ChatEndpointURLProtocol.configure(eventStream: "\u{FEFF}data: " + #"{"choices":[{"delta":{"reasoning_content":"private"},"finish_reason":"length"}]}"# + "\r\r")
         await #expect(throws: ChatError.reasoningOnly) { try await streamChat() }
         ChatEndpointURLProtocol.configure(body: #"{"choices":[{"message":{"reasoning_content":"private"},"finish_reason":"length"}]}"#)
@@ -588,6 +588,24 @@ struct AIChatServiceTests {
             var decoder = ChatEventStreamDecoder()
             #expect(throws: AIServiceError.providerFailure(detail: detail), "\(line)") { try decoder.decode(line: line) }
         }
+    }
+
+    @Test func reasoningDeltasAreSeparateAndResetOnEveryDecode() throws {
+        var decoder = ChatEventStreamDecoder()
+        #expect(try decoder.decode(line: #"data: {"choices":[{"index":1,"delta":{"reasoning_content":"other"}},{"index":0,"delta":{"reasoning_content":"思考","content":"正文"}}]}"#) == "正文")
+        #expect(decoder.lastReasoningDelta == "思考")
+        #expect(!decoder.hasOnlyReasoning)
+        for line in [": ping", #"data: {"choices":[{"delta":{"content":"下一段"}}]}"#] {
+            _ = try decoder.decode(line: line)
+            #expect(decoder.lastReasoningDelta == nil)
+        }
+        #expect(try decoder.decode(eventData: [#"{"choices":[{"delta":{"reasoning_content":"再想"}}]}"#]) == nil)
+        #expect(decoder.lastReasoningDelta == "再想")
+        #expect(try decoder.decode(eventData: []) == nil)
+        #expect(decoder.lastReasoningDelta == nil)
+        _ = try decoder.decode(line: "data: [DONE]")
+        _ = try decoder.decode(line: #"data: {"choices":[{"delta":{"reasoning_content":"late"}}]}"#)
+        #expect(decoder.lastReasoningDelta == nil)
     }
 
     @Test func countsAnswerLimitInUTF8BytesAcrossChunks() throws {

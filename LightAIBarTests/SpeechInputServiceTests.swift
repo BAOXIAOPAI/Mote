@@ -214,6 +214,61 @@ struct SpeechInputServiceTests {
         recognizerFactory.recognizer.lastSession?.emit("finished", isFinal: true)
     }
 
+    @Test func finalTranscriptionEndsCaptureWithoutLeavingTheMicrophoneRunning() async throws {
+        let authorization = MockSpeechAuthorizationProvider()
+        let factory = MockSpeechRecognizerFactory()
+        let engine = MockSpeechAudioEngine()
+        let service = makeService(authorization, factory, engine)
+        var states: [SpeechInputState] = []
+        var text = ""
+        service.onStateChange = { states.append($0) }
+        service.onTranscription = { text = $0 }
+        try await service.start()
+        factory.recognizer.lastSession?.emit("final", isFinal: true)
+        #expect(text == "final")
+        #expect(service.state == .idle)
+        #expect(engine.stopCount == 1)
+        #expect(states == [.requestingPermission, .listening, .stopping, .idle])
+    }
+
+    @Test func immediateCancelInvalidatesLateTextAndErrorCallbacks() async throws {
+        let authorization = MockSpeechAuthorizationProvider()
+        let factory = MockSpeechRecognizerFactory()
+        let engine = MockSpeechAudioEngine()
+        let service = makeService(authorization, factory, engine)
+        var texts: [String] = []
+        var failures: [SpeechInputError] = []
+        service.onTranscription = { texts.append($0) }
+        service.onError = { failures.append($0) }
+        try await service.start()
+        let stale = factory.recognizer.lastSession
+        service.cancel()
+        service.cancel()
+        stale?.emit("late", isFinal: true)
+        stale?.emitFailure()
+        #expect(texts.isEmpty)
+        #expect(failures.isEmpty)
+        #expect(service.state == .idle)
+        #expect(engine.stopCount == 1)
+        #expect(stale?.cancelCount == 1)
+    }
+
+    @Test func cancelDuringPermissionsIgnoresAuthorizationThatArrivesLater() async throws {
+        let authorization = MockSpeechAuthorizationProvider()
+        authorization.holdSpeechRequest = true
+        let factory = MockSpeechRecognizerFactory()
+        let engine = MockSpeechAudioEngine()
+        let service = makeService(authorization, factory, engine)
+        let pending = Task { try await service.start() }
+        while authorization.pendingSpeechContinuation == nil { await Task.yield() }
+        service.cancel()
+        authorization.resolveSpeechRequest(.authorized)
+        try await pending.value
+        #expect(service.state == .idle)
+        #expect(engine.startCount == 0)
+        #expect(factory.makeCount == 0)
+    }
+
     private func makeService(
         _ authorization: MockSpeechAuthorizationProvider,
         _ recognizerFactory: MockSpeechRecognizerFactory,
@@ -228,7 +283,7 @@ struct SpeechInputServiceTests {
 }
 
 @MainActor
-private final class MockSpeechAuthorizationProvider: SpeechAuthorizationProviding {
+final class MockSpeechAuthorizationProvider: SpeechAuthorizationProviding {
     var speechStatus: SpeechAuthorizationStatus = .authorized
     var microphoneStatus: SpeechAuthorizationStatus = .authorized
     var speechRequestCount = 0
@@ -257,7 +312,7 @@ private final class MockSpeechAuthorizationProvider: SpeechAuthorizationProvidin
 }
 
 @MainActor
-private final class MockSpeechRecognizerFactory: SpeechRecognizerFactory {
+final class MockSpeechRecognizerFactory: SpeechRecognizerFactory {
     let recognizer = MockSpeechRecognizer()
     private(set) var makeCount = 0
 
@@ -268,7 +323,7 @@ private final class MockSpeechRecognizerFactory: SpeechRecognizerFactory {
 }
 
 @MainActor
-private final class MockSpeechRecognizer: SpeechRecognizerProviding {
+final class MockSpeechRecognizer: SpeechRecognizerProviding {
     var isAvailable = true
     private(set) var makeSessionCount = 0
     private(set) var lastSession: MockSpeechRecognitionSession?
@@ -288,7 +343,7 @@ private final class MockSpeechRecognizer: SpeechRecognizerProviding {
 }
 
 @MainActor
-private final class MockSpeechRecognitionSession: SpeechRecognitionSession {
+final class MockSpeechRecognitionSession: SpeechRecognitionSession {
     let audioBufferConsumer: any SpeechAudioBufferConsumer = MockSpeechAudioBufferConsumer()
     private let onTranscription: @MainActor @Sendable (String, Bool) -> Void
     private let onFailure: @MainActor @Sendable () -> Void
@@ -325,7 +380,7 @@ private struct MockSpeechAudioBufferConsumer: SpeechAudioBufferConsumer {
 }
 
 @MainActor
-private final class MockSpeechAudioEngine: SpeechAudioEngineDriving {
+final class MockSpeechAudioEngine: SpeechAudioEngineDriving {
     var shouldFailStart = false
     private(set) var startCount = 0
     private(set) var stopCount = 0

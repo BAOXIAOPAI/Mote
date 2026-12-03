@@ -4,6 +4,26 @@ import Combine
 struct ChatMessage: Codable, Sendable, Equatable {
     let role: String
     let content: String
+    let attachments: [StoredChatAttachment]
+    let reasoningContent: String
+
+    init(role: String, content: String, attachments: [StoredChatAttachment] = [], reasoningContent: String = "") {
+        self.role = role
+        self.content = content
+        self.attachments = attachments
+        self.reasoningContent = reasoningContent
+    }
+
+    private enum CodingKeys: String, CodingKey { case role, content, attachments, reasoningContent }
+
+    /// 旧会话只有 role/content；附件只编码本地引用，绝不编码加载后的字节。
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        role = try values.decode(String.self, forKey: .role)
+        content = try values.decode(String.self, forKey: .content)
+        attachments = try values.decodeIfPresent([StoredChatAttachment].self, forKey: .attachments) ?? []
+        reasoningContent = try values.decodeIfPresent(String.self, forKey: .reasoningContent) ?? ""
+    }
 }
 
 enum ChatError: LocalizedError, Equatable {
@@ -23,12 +43,20 @@ enum ChatError: LocalizedError, Equatable {
 /// One step of a streamed answer.
 enum ChatStreamEvent: Sendable, Equatable {
     case delta(String)
+    case reasoningDelta(String)
     /// The provider's `finish_reason`, such as "stop" or "length"; nil when it sent none.
     case finished(reason: String?)
 }
 
 struct AIChatService: Sendable {
-    var session: URLSession = .shared
+    var session: URLSession
+    private let attachmentProcessor: Result<ChatAttachmentProcessor, any Error>
+
+    init(session: URLSession = .shared, attachmentProcessor: ChatAttachmentProcessor? = nil) {
+        self.session = session
+        // 保持现有非 throwing 初始化接口；存储初始化错误在真正读取附件时透出。
+        self.attachmentProcessor = Result { try attachmentProcessor ?? ChatAttachmentProcessor() }
+    }
 
     /// Extreme safety cap for one streamed or non-streamed response body.
     static let maxResponseBytes = 8 * 1_024 * 1_024
@@ -63,6 +91,7 @@ struct AIChatService: Sendable {
             try Task.checkCancellation()
             switch event {
             case .delta(let text): answer += text
+            case .reasoningDelta: break
             case .finished(let finish): reason = finish
             }
         }
@@ -78,7 +107,9 @@ struct AIChatService: Sendable {
                       emit: (ChatStreamEvent) -> Void) async throws {
         try Task.checkCancellation()
         guard let last = messages.last, last.role == "user",
-              !last.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ChatError.invalidInput }
+              !last.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !last.attachments.isEmpty else {
+            throw ChatError.invalidInput
+        }
         var request = URLRequest(url: try configuration.endpointURL())
         guard configuration.timeoutInterval >= 1, configuration.timeoutInterval <= 600 else {
             throw AIServiceError.invalidTimeout
@@ -96,9 +127,13 @@ struct AIChatService: Sendable {
             let role = configuration.systemRole == .developer ? "developer" : "system"
             requestMessages.insert(ChatMessage(role: role, content: Self.systemPrompt), at: 0)
         }
+        // 在创建网络任务之前加载所有轮次的引用；任一附件缺失或不安全都整次失败。
+        let contents = try await requestContents(for: requestMessages)
         var body: [String: Any] = [
             "model": configuration.model.trimmingCharacters(in: .whitespacesAndNewlines),
-            "messages": requestMessages.map { ["role": $0.role, "content": $0.content] },
+            "messages": zip(requestMessages, contents).map { message, content in
+                ["role": message.role, "content": content.jsonValue] as [String: Any]
+            },
             "stream": configuration.streaming,
         ]
         if let limit = configuration.maxOutputTokens {
@@ -126,6 +161,54 @@ struct AIChatService: Sendable {
         } catch {
             throw Self.transportError(error)
         }
+    }
+
+    private enum RequestContent: Sendable {
+        case text(String)
+        case images(text: String, urls: [String])
+
+        var jsonValue: Any {
+            switch self {
+            case .text(let text): return text
+            case .images(let text, let urls):
+                return [["type": "text", "text": text] as [String: Any]] + urls.map {
+                    ["type": "image_url", "image_url": ["url": $0]] as [String: Any]
+                }
+            }
+        }
+    }
+
+    private func requestContents(for messages: [ChatMessage]) async throws -> [RequestContent] {
+        var contents: [RequestContent] = []
+        for message in messages {
+            try Task.checkCancellation()
+            var text = [message.content]
+            var images: [String] = []
+            for stored in message.attachments {
+                let attachment = try await attachmentProcessor.get().load(stored)
+                try Task.checkCancellation()
+                switch attachment {
+                case .image(let image): images.append(image.dataURL)
+                case .file(let file): text.append(try Self.filePrompt(file))
+                }
+            }
+            let combined = text.filter { !$0.isEmpty }.joined(separator: "\n\n")
+            contents.append(images.isEmpty ? .text(combined) : .images(text: combined, urls: images))
+        }
+        return contents
+    }
+
+    private static func filePrompt(_ file: ChatFileAttachment) throws -> String {
+        // 文件名以 JSON 字符串转义，防止换行/控制字符注入标题；围栏比正文中的任意连续反引号长。
+        let name = String(decoding: try JSONEncoder().encode(file.fileName), as: UTF8.self)
+        var longest = 0
+        var run = 0
+        for byte in file.text.utf8 {
+            run = byte == 0x60 ? run + 1 : 0
+            longest = max(longest, run)
+        }
+        let fence = String(repeating: "`", count: max(3, longest + 1))
+        return "File: \(name)\n\(fence)\n\(file.text)\n\(fence)"
     }
 
     /// Gateways may ignore `stream`, omit Content-Type, or label SSE as JSON.
@@ -163,6 +246,13 @@ struct AIChatService: Sendable {
         var afterCR = false
         var receivedResponseBytes = 0
 
+        func consumePayload() throws {
+            let delta = try decoder.decode(eventData: [payload])
+            if let reasoning = decoder.lastReasoningDelta { emit(.reasoningDelta(reasoning)) }
+            if let delta { emit(.delta(delta)) }
+            payload = ""
+        }
+
         func consumeLine() throws {
             var text = String(decoding: line, as: UTF8.self)
             line.removeAll(keepingCapacity: true)
@@ -183,8 +273,7 @@ struct AIChatService: Sendable {
             } else if !text.isEmpty {
                 return
             }
-            if let delta = try decoder.decode(eventData: [payload]) { emit(.delta(delta)) }
-            payload = ""
+            try consumePayload()
         }
 
         func consumeByte(_ byte: UInt8) throws -> Bool {
@@ -210,7 +299,7 @@ struct AIChatService: Sendable {
         }
         try Task.checkCancellation()
         if !line.isEmpty { try consumeLine() }
-        if !payload.isEmpty, let delta = try decoder.decode(eventData: [payload]) { emit(.delta(delta)) }
+        if !payload.isEmpty { try consumePayload() }
         guard decoder.isDone || decoder.finishReason != nil else { throw ChatError.invalidResponse }
         if decoder.hasOnlyReasoning { throw ChatError.reasoningOnly }
         emit(.finished(reason: decoder.finishReason))
@@ -221,8 +310,10 @@ struct AIChatService: Sendable {
         try Self.checkProviderError(body, secrets: secrets)
         guard let completion = try? JSONDecoder().decode(Response.self, from: body),
               let choice = completion.choices.first else { throw ChatError.invalidResponse }
+        if let reasoning = choice.message.reasoning_content, !reasoning.isEmpty { emit(.reasoningDelta(reasoning)) }
         if let content = choice.message.content, !content.isEmpty { emit(.delta(content)) }
-        if (choice.message.content ?? "").isEmpty, !(choice.message.reasoning_content ?? "").isEmpty { throw ChatError.reasoningOnly }
+        if (choice.message.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !(choice.message.reasoning_content ?? "").isEmpty { throw ChatError.reasoningOnly }
         emit(.finished(reason: choice.finish_reason))
     }
 
@@ -373,19 +464,22 @@ struct AIChatService: Sendable {
     }
 }
 
-/// Decodes OpenAI-compatible events, retaining only final-answer text.
+/// 正文沿用 decode 的返回值；推理通过独立增量读取，不混入最终回答。
 struct ChatEventStreamDecoder {
     private let secrets: [String]
     private(set) var isDone = false
     private(set) var finishReason: String?
+    private(set) var lastReasoningDelta: String?
     private var receivedBytes = 0
     private var sawReasoning = false
-    var hasOnlyReasoning: Bool { sawReasoning && receivedBytes == 0 }
+    private var sawAnswer = false
+    var hasOnlyReasoning: Bool { sawReasoning && !sawAnswer }
 
     init(secrets: [String] = []) { self.secrets = secrets }
 
     /// Decodes one line, given without its line terminator, and returns the answer text it carries.
     mutating func decode(line: String) throws -> String? {
+        lastReasoningDelta = nil
         // Blank lines, comments such as keep-alives, and event:/id:/retry: fields carry no text.
         guard !isDone, line.hasPrefix("data:") else { return nil }
         let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
@@ -393,6 +487,7 @@ struct ChatEventStreamDecoder {
     }
 
     mutating func decode(eventData dataLines: [String]) throws -> String? {
+        lastReasoningDelta = nil
         guard !isDone, !dataLines.isEmpty else { return nil }
         let payload = dataLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !payload.isEmpty else { return nil }
@@ -406,13 +501,16 @@ struct ChatEventStreamDecoder {
             throw ChatError.invalidResponse
         }
         var text = ""
+        var reasoning = ""
         for choice in chunk.choices ?? [] where (choice.index ?? 0) == 0 {
             if let reason = choice.finish_reason { finishReason = reason }
-            if !(choice.delta?.reasoning_content ?? "").isEmpty { sawReasoning = true }
+            reasoning += choice.delta?.reasoning_content ?? ""
             text += choice.delta?.content ?? ""
         }
-        receivedBytes += text.utf8.count
+        receivedBytes += text.utf8.count + reasoning.utf8.count
         guard receivedBytes <= AIChatService.maxResponseBytes else { throw ChatError.invalidResponse }
+        if !reasoning.isEmpty { sawReasoning = true; lastReasoningDelta = reasoning }
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sawAnswer = true }
         return text.isEmpty ? nil : text
     }
 
@@ -456,13 +554,18 @@ final class ChatSession: ObservableObject {
 
     @Published private(set) var messages: [ChatMessage] = []
     @Published private(set) var isSending = false
+    private(set) var isRegenerating = false
     /// The question being answered. It shows in the transcript until the answer completes.
     @Published private(set) var pendingQuestion: String?
+    @Published private(set) var pendingAttachments: [StoredChatAttachment] = []
     /// The part of the answer to `pendingQuestion` received so far.
     @Published private(set) var partialAnswer = ""
+    @Published private(set) var partialReasoning = ""
     /// Shown in the status line: a failure, or a notice about the last answer.
     @Published var error: String?
     @Published var draft = ""
+    /// 尚未提交的草稿附件；与已完成消息和当前请求的快照分开保存。
+    @Published var attachments: [StoredChatAttachment] = []
     /// Called synchronously after a completed turn, with the configuration
     /// captured at send time even if the user switches profiles mid-request.
     var onTurnCompleted: (([ChatMessage], AIConfiguration) -> Void)?
@@ -480,24 +583,42 @@ final class ChatSession: ObservableObject {
     func send(configuration: AIConfiguration) {
         guard !isSending else { return }
         let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty else {
+        guard !question.isEmpty || !attachments.isEmpty else {
             error = ChatError.invalidInput.localizedDescription
             return
         }
-        // Send the complete conversation. Context-window limits belong to the
-        // selected model; the client must not silently discard earlier turns.
-        var context = messages
-        context.append(ChatMessage(role: "user", content: question))
-        let submitted = context
+        // 不截断上下文；附件和输入在发送时快照，失败/取消不清空草稿。
+        let submitted = messages + [ChatMessage(role: "user", content: question, attachments: attachments)]
+        startRequest(submitted, configuration: configuration, submittedDraft: draft)
+    }
+
+    var canRegenerate: Bool {
+        !isSending && messages.count >= 2 && messages.last?.role == "assistant"
+            && messages[messages.count - 2].role == "user"
+    }
+
+    /// 原回答一直留在 messages 中；只有完整获得新回答后才替换，不提交或清空未发草稿。
+    func regenerate(configuration: AIConfiguration) {
+        guard canRegenerate else { return }
+        startRequest(Array(messages.dropLast()), configuration: configuration, submittedDraft: nil)
+    }
+
+    private func startRequest(_ submitted: [ChatMessage], configuration: AIConfiguration, submittedDraft: String?) {
+        guard let question = submitted.last else { return }
+        let submittedAttachments = question.attachments
         requestID = UUID()
         let id = requestID
+        isRegenerating = submittedDraft == nil
         isSending = true
-        pendingQuestion = question
+        pendingQuestion = question.content
+        pendingAttachments = submittedAttachments
         partialAnswer = ""
+        partialReasoning = ""
         error = nil
         let events = stream(submitted, configuration)
         task = Task { [weak self] in
             var answer = ""
+            var reasoning = ""
             var finishReason: String?
             do {
                 for try await event in events {
@@ -507,30 +628,44 @@ final class ChatSession: ObservableObject {
                     case .delta(let text):
                         answer += text
                         self.partialAnswer = answer
+                    case .reasoningDelta(let text):
+                        reasoning += text
+                        self.partialReasoning = reasoning
                     case .finished(let reason):
                         finishReason = reason
                     }
                 }
+                try Task.checkCancellation()
                 let content = answer.trimmingCharacters(in: .whitespacesAndNewlines)
                 if finishReason == "content_filter" { throw ChatError.filtered }
-                guard !content.isEmpty else { throw ChatError.invalidResponse }
+                guard !content.isEmpty else {
+                    throw reasoning.isEmpty ? ChatError.invalidResponse : .reasoningOnly
+                }
                 let notice: String?
                 switch finishReason {
                 case nil, "stop": notice = nil
                 // The user already watched this text arrive, so keep it rather than discard it.
-                case "length": notice = String(localized: "The answer reached the length limit and was cut off.")
+                case "length":
+                    // 普通发送沿用保留截断回答的语义；重新生成不能用截断内容覆盖已有答案。
+                    if submittedDraft == nil { throw ChatError.outputLimit }
+                    notice = String(localized: "The answer reached the length limit and was cut off.")
                 default: throw ChatError.invalidResponse
                 }
                 guard let self, !Task.isCancelled, self.requestID == id else { return }
-                self.messages = submitted + [ChatMessage(role: "assistant", content: content)]
-                self.draft = ""
+                self.messages = submitted + [ChatMessage(role: "assistant", content: content, reasoningContent: reasoning)]
+                if let submittedDraft {
+                    // 也保护在请求期间新输入的草稿；重新生成完全不碰输入区。
+                    if self.draft == submittedDraft { self.draft = "" }
+                    if self.attachments == submittedAttachments { self.attachments = [] }
+                }
                 self.error = notice
                 self.finishRequest()
                 self.onTurnCompleted?(self.messages, configuration)
             } catch {
                 guard let self, !Task.isCancelled, self.requestID == id else { return }
                 self.error = error.localizedDescription
-                let keepPartial = !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && finishReason == nil
+                let hasPartial = !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !reasoning.isEmpty
+                let keepPartial = submittedDraft != nil && hasPartial && (finishReason == nil || error as? ChatError == .reasoningOnly)
                 self.finishRequest(keepPartial: keepPartial)
             }
         }
@@ -548,6 +683,7 @@ final class ChatSession: ObservableObject {
         stop()
         messages = []
         draft = ""
+        attachments = []
         error = nil
     }
 
@@ -562,14 +698,18 @@ final class ChatSession: ObservableObject {
         stop()
         self.messages = messages
         draft = ""
+        attachments = []
         error = nil
     }
 
     private func finishRequest(keepPartial: Bool = false) {
         task = nil
         isSending = false
+        isRegenerating = false
         guard !keepPartial else { return }
         pendingQuestion = nil
+        pendingAttachments = []
         partialAnswer = ""
+        partialReasoning = ""
     }
 }

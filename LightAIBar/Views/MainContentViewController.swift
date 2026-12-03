@@ -9,12 +9,22 @@ final class MainContentViewController: NSViewController {
     private var divider: NSBox!
     private var containerView: NSView!
     private let translationVC = TranslationViewController()
-    private let chatVC = AIChatViewController()
+    private let chatVC: AIChatViewController
+
+    init(chatController: AIChatViewController = AIChatViewController()) {
+        chatVC = chatController
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
     private let historyVC = HistoryViewController()
     private let settingsVC = SettingsViewController()
     private var cancellables: Set<AnyCancellable> = []
     private var lastReportedSize: NSSize = .zero
     private var sizeUpdateScheduled = false
+    private var contentWidthConstraint: NSLayoutConstraint!
+    private var maximumWidthConstraint: NSLayoutConstraint!
 
     private var appState: AppState { SharedEnvironment.shared.appState }
 
@@ -31,6 +41,9 @@ final class MainContentViewController: NSViewController {
         addChild(translationVC)
         addChild(historyVC)
         addChild(settingsVC)
+        chatVC.onExpansionChange = { [weak self] _ in
+            self?.updateContentWidth()
+        }
         historyVC.onSelectConversation = { [weak self] conversation in
             guard let self else { return }
             self.chatVC.restoreConversation(conversation)
@@ -71,7 +84,7 @@ final class MainContentViewController: NSViewController {
         // so the popover never shrinks back after the content shrinks. Sum
         // the children's own fittingSize instead to get the true minimum.
         let content = 8 + tabBar.fittingSize.height + 6 + divider.fittingSize.height + containerView.fittingSize.height
-        let size = NSSize(width: 340, height: max(170, content))
+        let size = NSSize(width: contentWidthConstraint.constant, height: max(170, content))
         guard size != lastReportedSize else { return }
         lastReportedSize = size
         preferredContentSize = size
@@ -117,21 +130,22 @@ final class MainContentViewController: NSViewController {
             containerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             containerView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
-            // AppKit lowers required constraints on the window/popover's top-level
-            // content view to priority 501, so pinning width on `view` lets the
-            // content shrink when fittingSize drops (e.g. during translation while
-            // the output body is just a spinner). Anchor width on a child view
-            // instead — child constraints keep their priority.
-            containerView.widthAnchor.constraint(equalToConstant: 340),
             view.heightAnchor.constraint(greaterThanOrEqualToConstant: 170),
         ])
 
-        // Safety net: even if AppKit lowers this one, the child containerView's
-        // required width=340 still wins; but this stops the popover/panel from
-        // ever growing the content view wider than 340 under edge conditions.
-        let maxWidth = view.widthAnchor.constraint(lessThanOrEqualToConstant: 340)
-        maxWidth.priority = .required
-        maxWidth.isActive = true
+        // AppKit lowers the top-level view's constraints; the child retains its required width.
+        contentWidthConstraint = containerView.widthAnchor.constraint(equalToConstant: 340)
+        maximumWidthConstraint = view.widthAnchor.constraint(lessThanOrEqualToConstant: 340)
+        NSLayoutConstraint.activate([contentWidthConstraint, maximumWidthConstraint])
+    }
+
+    private func updateContentWidth(for tab: AppState.Tab? = nil) {
+        // Combine publishes a tab before AppState stores it; use that incoming value.
+        let width: CGFloat = (tab ?? appState.activeTab) == .chat && chatVC.isExpanded ? 560 : 340
+        contentWidthConstraint.constant = width
+        maximumWidthConstraint.constant = width
+        view.needsLayout = true
+        updatePreferredContentSize()
     }
 
     // MARK: - Tabs
@@ -153,12 +167,14 @@ final class MainContentViewController: NSViewController {
 
     private func applyTab(_ tab: AppState.Tab) {
         segmented.selectedSegment = AppState.Tab.allCases.firstIndex(of: tab) ?? 0
+        if tab != .chat { chatVC.stopVoiceInput() }
         switch tab {
         case .chat: showChat()
         case .translate: showTranslate()
         case .history: showHistory()
         case .settings: showSettings()
         }
+        updateContentWidth(for: tab)
     }
 
     private func showChat() {
@@ -183,6 +199,10 @@ final class MainContentViewController: NSViewController {
 
     private func showSettings() {
         swap(to: settingsVC.view)
+    }
+
+    var hasPendingVoiceAuthorization: Bool {
+        appState.activeTab == .chat && chatVC.isRequestingSpeechPermission
     }
 
     // MARK: - Shortcuts

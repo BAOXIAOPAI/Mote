@@ -42,11 +42,11 @@ struct ChatMarkdownRendererTests {
     @Test func rendersUnorderedAndOrderedLists() {
         let rendered = renderer.render("- first\n* second\n+ third\n1. one\n2) two")
 
-        #expect(rendered.string.contains("• first"))
-        #expect(rendered.string.contains("• second"))
-        #expect(rendered.string.contains("• third"))
-        #expect(rendered.string.contains("1. one"))
-        #expect(rendered.string.contains("2) two"))
+        #expect(rendered.string.contains("•\tfirst"))
+        #expect(rendered.string.contains("•\tsecond"))
+        #expect(rendered.string.contains("•\tthird"))
+        #expect(rendered.string.contains("1.\tone"))
+        #expect(rendered.string.contains("2)\ttwo"))
         #expect(font(at: "first", in: rendered) != nil)
     }
 

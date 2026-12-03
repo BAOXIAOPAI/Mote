@@ -146,6 +146,19 @@ struct StoredChatAttachment: Codable, Equatable, Sendable, Identifiable {
     let type: ChatAttachmentType
     let fileURL: URL
     let thumbnailURL: URL?
+    /// 仅保存大小和本地引用，不把原文件或图片 base64 写进会话 JSON。
+    let byteCount: Int?
+
+    init(id: UUID, conversationID: UUID, fileName: String, type: ChatAttachmentType,
+         fileURL: URL, thumbnailURL: URL?, byteCount: Int? = nil) {
+        self.id = id
+        self.conversationID = conversationID
+        self.fileName = fileName
+        self.type = type
+        self.fileURL = fileURL
+        self.thumbnailURL = thumbnailURL
+        self.byteCount = byteCount
+    }
 }
 
 /// 模块自包含的中英文错误，不依赖宿主的 Localizable.xcstrings。

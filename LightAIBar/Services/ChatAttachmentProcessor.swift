@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import ImageIO
 import PDFKit
@@ -14,8 +15,7 @@ actor ChatAttachmentProcessor {
     static let jpegQuality = 0.82
 
     nonisolated let storageDirectory: URL
-    private let applicationSupportDirectory: URL
-    private let fileManager = FileManager()
+    nonisolated private let applicationSupportDirectory: URL
 
     /// 可注入 Application Support 根目录，供单元测试隔离磁盘写入。
     /// 默认与宿主的发布 / dev bundle ID 一致，不会写入原 LingoBar 的目录。
@@ -196,7 +196,135 @@ actor ChatAttachmentProcessor {
         }
     }
 
+    // MARK: - 从会话引用安全加载
+
+    /// 不接受任意文件 URL：目录必须与两个 UUID 完全匹配，且只读取 save 的固定文件名。
+    func load(_ stored: StoredChatAttachment) throws -> ChatAttachment {
+        try Task.checkCancellation()
+        let directory = storageDirectory.appendingPathComponent(stored.conversationID.uuidString, isDirectory: true)
+            .appendingPathComponent(stored.id.uuidString, isDirectory: true)
+        let ext: String
+        switch stored.type {
+        case .image:
+            ext = stored.fileURL.pathExtension
+            guard ["jpg", "png"].contains(ext) else { throw ChatAttachmentError.unsafeStoragePath }
+        case .pdf: ext = "pdf"
+        case .text, .code:
+            let candidate = (stored.fileName as NSString).pathExtension.lowercased()
+            ext = ChatAttachmentType.textExtensions.contains(candidate) || ChatAttachmentType.codeExtensions.contains(candidate)
+                ? candidate : "txt"
+        }
+        try validateStoredURL(stored.fileURL, expected: directory.appendingPathComponent("content.\(ext)"))
+        if let thumbnail = stored.thumbnailURL {
+            guard stored.type == .image else { throw ChatAttachmentError.unsafeStoragePath }
+            try validateStoredURL(thumbnail, expected: directory.appendingPathComponent("thumbnail.png"))
+        }
+        guard try conversationDirectory(stored.conversationID, create: false) != nil,
+              try ensureDirectory(directory, create: false) else { throw ChatAttachmentError.unreadableFile }
+        let data = try readStoredFile(at: stored.fileURL)
+        switch stored.type {
+        case .image:
+            // save 已压缩并归一方向；重新加载只验证/解码，不反复压缩 JPEG 造成多轮画质损失。
+            let format: ChatAttachmentImageFormat = ext == "png" ? .png : .jpeg
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let identifier = CGImageSourceGetType(source),
+                  identifier as String == (format == .png ? UTType.png.identifier : UTType.jpeg.identifier) else {
+                throw ChatAttachmentError.invalidImage
+            }
+            let index = CGImageSourceGetPrimaryImageIndex(source)
+            guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+                  let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                  let height = properties[kCGImagePropertyPixelHeight] as? Int,
+                  width > 0, height > 0, width <= Self.maximumImageDimension, height <= Self.maximumImageDimension else {
+                throw ChatAttachmentError.invalidImage
+            }
+            let image = try downsample(source, index: index, maximumDimension: Self.maximumImageDimension)
+            let thumbnail: Data
+            if let thumbnailURL = stored.thumbnailURL {
+                thumbnail = try readStoredFile(at: thumbnailURL)
+            } else {
+                let preview = try downsample(source, index: index, maximumDimension: Self.maximumThumbnailDimension)
+                guard let encoded = NSBitmapImageRep(cgImage: preview).representation(using: .png, properties: [:]) else {
+                    throw ChatAttachmentError.imageEncodingFailed
+                }
+                thumbnail = encoded
+            }
+            return .image(ChatImageAttachment(id: stored.id, fileName: stored.fileName, originalByteCount: data.count,
+                data: data, format: format, pixelWidth: image.width, pixelHeight: image.height, thumbnailData: thumbnail))
+        case .text, .code:
+            return .file(ChatFileAttachment(id: stored.id, fileName: stored.fileName,
+                kind: stored.type == .text ? .text : .code, data: data, text: try decodeText(data), pageCount: nil))
+        case .pdf:
+            let pdf = try extractPDF(data)
+            return .file(ChatFileAttachment(id: stored.id, fileName: stored.fileName,
+                kind: .pdf, data: data, text: pdf.text, pageCount: pdf.pageCount))
+        }
+    }
+
+    private nonisolated func validateStoredURL(_ url: URL, expected: URL) throws {
+        guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",
+              url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
+              url.path == expected.path else { throw ChatAttachmentError.unsafeStoragePath }
+    }
+
+    /// 逐级 openat + O_NOFOLLOW，既拒绝断链/父级链接，也避免检查后换成链接的读取竞态。
+    /// O_NONBLOCK 防止伪装成附件的 FIFO 在 fstat 前卡住 actor。
+    private nonisolated func readStoredFile(at url: URL, limit: Int = maximumFileByteCount) throws -> Data {
+        // The system-owned ancestors may legitimately be aliases (e.g. /var → /private/var).
+        // Begin at the trusted support directory, then forbid links in every app-owned component.
+        let base = applicationSupportDirectory.pathComponents
+        let parent = url.deletingLastPathComponent().pathComponents
+        guard parent.starts(with: base) else { throw ChatAttachmentError.unsafeStoragePath }
+        var directoryFD = open(applicationSupportDirectory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard directoryFD >= 0 else { throw ChatAttachmentError.unreadableFile }
+        defer { close(directoryFD) }
+        for component in parent.dropFirst(base.count) {
+            let next = openat(directoryFD, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard next >= 0 else {
+                throw errno == ELOOP || errno == ENOTDIR ? ChatAttachmentError.unsafeStoragePath : .unreadableFile
+            }
+            close(directoryFD)
+            directoryFD = next
+        }
+        let descriptor = openat(directoryFD, url.lastPathComponent, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            throw errno == ELOOP ? ChatAttachmentError.unsafeStoragePath : .unreadableFile
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { throw ChatAttachmentError.unreadableFile }
+        guard info.st_mode & S_IFMT == S_IFREG else { throw ChatAttachmentError.notRegularFile }
+        guard info.st_size >= 0, info.st_size <= limit else { throw ChatAttachmentError.fileTooLarge }
+        do {
+            var data = Data()
+            while true {
+                try Task.checkCancellation()
+                let remaining = limit + 1 - data.count
+                guard let chunk = try handle.read(upToCount: min(65_536, remaining)), !chunk.isEmpty else { break }
+                data.append(chunk)
+                guard data.count <= limit else { throw ChatAttachmentError.fileTooLarge }
+            }
+            return data
+        } catch let error as ChatAttachmentError {
+            throw error
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw ChatAttachmentError.unreadableFile
+        }
+    }
+
     // MARK: - 按会话保存与清理
+
+    /// UI previews use only the small, generated PNG under the owning UUIDs, never an arbitrary URL from history.
+    nonisolated func previewData(for reference: StoredChatAttachment) throws -> Data {
+        guard reference.type == .image, let url = reference.thumbnailURL else { throw ChatAttachmentError.invalidImage }
+        let expected = storageDirectory.appendingPathComponent(reference.conversationID.uuidString)
+            .appendingPathComponent(reference.id.uuidString).appendingPathComponent("thumbnail.png")
+        try validateStoredURL(url, expected: expected)
+        return try readStoredFile(at: expected, limit: 512 * 1024)
+    }
 
     /// 保存到 <Application Support>/<bundleID>/chat-attachments/<conversationID>/<attachmentID>/。
     /// 在同目录临时子目录中准备数据，再一次性重命名；失败不留下半个附件，也不覆盖已有附件。
@@ -216,8 +344,8 @@ actor ChatAttachmentProcessor {
                 throw ChatAttachmentError.attachmentAlreadyStored
             }
             let staging = conversation.appendingPathComponent(".\(UUID().uuidString).pending", isDirectory: true)
-            try fileManager.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            defer { try? fileManager.removeItem(at: staging) }
+            try FileManager().createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            defer { try? FileManager().removeItem(at: staging) }
             let contentName = "content.\(attachment.storageExtension)"
             try writePrivate(attachment.data, to: staging.appendingPathComponent(contentName))
             var thumbnailURL: URL?
@@ -226,9 +354,10 @@ actor ChatAttachmentProcessor {
                 thumbnailURL = destination.appendingPathComponent("thumbnail.png")
             }
             try Task.checkCancellation()
-            try fileManager.moveItem(at: staging, to: destination)
+            try FileManager().moveItem(at: staging, to: destination)
             return StoredChatAttachment(id: attachment.id, conversationID: conversationID, fileName: attachment.fileName,
-                type: attachment.type, fileURL: destination.appendingPathComponent(contentName), thumbnailURL: thumbnailURL)
+                type: attachment.type, fileURL: destination.appendingPathComponent(contentName), thumbnailURL: thumbnailURL,
+                byteCount: attachment.data.count)
         } catch let error as ChatAttachmentError {
             throw error
         } catch is CancellationError {
@@ -243,18 +372,23 @@ actor ChatAttachmentProcessor {
         try mutateStorage {
             guard let conversation = try conversationDirectory(conversationID, create: false) else { return }
             let directory = conversation.appendingPathComponent(id.uuidString, isDirectory: true)
-            if try ensureDirectory(directory, create: false) { try fileManager.removeItem(at: directory) }
-            if try fileManager.contentsOfDirectory(atPath: conversation.path).isEmpty {
-                try fileManager.removeItem(at: conversation)
+            if try ensureDirectory(directory, create: false) { try FileManager().removeItem(at: directory) }
+            if try FileManager().contentsOfDirectory(atPath: conversation.path).isEmpty {
+                try FileManager().removeItem(at: conversation)
             }
         }
     }
 
     /// 只清理指定会话，不触碰其他会话、源文件或同一 bundle 目录下的其他数据。
     func deleteAttachments(conversationID: UUID) throws {
+        try removeConversationAttachments(conversationID: conversationID)
+    }
+
+    /// 供同步 SwiftData store 调用；只依赖不可变根路径，返回前完成清理，不创建后台删除任务。
+    nonisolated func removeConversationAttachments(conversationID: UUID) throws {
         try mutateStorage {
             if let directory = try conversationDirectory(conversationID, create: false) {
-                try fileManager.removeItem(at: directory)
+                try FileManager().removeItem(at: directory)
             }
         }
     }
@@ -262,17 +396,17 @@ actor ChatAttachmentProcessor {
     /// 清理本模块的整个根目录；不会删除 bundle 的其他 Application Support 数据。
     func deleteAllAttachments() throws {
         try mutateStorage {
-            if try prepareStorage(create: false) { try fileManager.removeItem(at: storageDirectory) }
+            if try prepareStorage(create: false) { try FileManager().removeItem(at: storageDirectory) }
         }
     }
 
-    private func conversationDirectory(_ id: UUID, create: Bool) throws -> URL? {
+    private nonisolated func conversationDirectory(_ id: UUID, create: Bool) throws -> URL? {
         guard try prepareStorage(create: create) else { return nil }
         let directory = storageDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
         return try ensureDirectory(directory, create: create) ? directory : nil
     }
 
-    private func prepareStorage(create: Bool) throws -> Bool {
+    private nonisolated func prepareStorage(create: Bool) throws -> Bool {
         // base 在初始化时解析系统路径中的符号链接；之后对本模块拥有的各级目录拒绝链接。
         guard try ensureDirectory(applicationSupportDirectory, create: create, intermediates: true),
               try ensureDirectory(storageDirectory.deletingLastPathComponent(), create: create),
@@ -280,7 +414,12 @@ actor ChatAttachmentProcessor {
         return true
     }
 
-    private func ensureDirectory(_ url: URL, create: Bool, intermediates: Bool = false) throws -> Bool {
+    private nonisolated func ensureDirectory(_ url: URL, create: Bool, intermediates: Bool = false) throws -> Bool {
+        // URL equality also compares the directory/trailing-slash hint. Compare paths
+        // here so normal nonexistent directories are not mistaken for symbolic links.
+        guard url.resolvingSymlinksInPath().standardizedFileURL.path == url.standardizedFileURL.path else {
+            throw ChatAttachmentError.unsafeStoragePath
+        }
         if let attributes = try attributesIfPresent(url) {
             guard attributes[.type] as? FileAttributeType == .typeDirectory else {
                 throw ChatAttachmentError.unsafeStoragePath
@@ -288,14 +427,14 @@ actor ChatAttachmentProcessor {
             return true
         }
         guard create else { return false }
-        try fileManager.createDirectory(at: url, withIntermediateDirectories: intermediates, attributes: [.posixPermissions: 0o700])
+        try FileManager().createDirectory(at: url, withIntermediateDirectories: intermediates, attributes: [.posixPermissions: 0o700])
         return true
     }
 
-    private func attributesIfPresent(_ url: URL) throws -> [FileAttributeKey: Any]? {
+    private nonisolated func attributesIfPresent(_ url: URL) throws -> [FileAttributeKey: Any]? {
         do {
             // attributesOfItem 不跟随末级符号链接，包括断开的链接。
-            return try fileManager.attributesOfItem(atPath: url.path)
+            return try FileManager().attributesOfItem(atPath: url.path)
         } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
             return nil
         }
@@ -303,10 +442,10 @@ actor ChatAttachmentProcessor {
 
     private func writePrivate(_ data: Data, to url: URL) throws {
         try data.write(to: url, options: .atomic)
-        try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try FileManager().setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
-    private func mutateStorage(_ operation: () throws -> Void) throws {
+    private nonisolated func mutateStorage(_ operation: () throws -> Void) throws {
         try Task.checkCancellation()
         do {
             try operation()

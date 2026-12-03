@@ -1,0 +1,370 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import os
+import SwiftData
+import Testing
+@testable import LightAIBar
+
+// Keep SharedEnvironment mutations in the existing serialized history/UI suite.
+@MainActor
+extension ChatConversationTests {
+    @Test func attachmentPasteKeepsPlainTextAndPersistsThumbnailReferences() async throws {
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        let chat = fixture.controller()
+        let input = try #require(uiDescendants(chat.view).compactMap { $0 as? ChatInputTextView }.first)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("ordinary **literal** text", forType: .string)
+        #expect(!chat.receiveAttachments(from: board))
+        #expect(input.readSelection(from: board, type: .string))
+        #expect(input.string == "ordinary **literal** text")
+        chat.textDidChange(Notification(name: NSText.didChangeNotification, object: input))
+        board.clearContents()
+        board.setData(try uiPNG(), forType: .png)
+        #expect(input.readSelection(from: board, type: .png))
+        try await waitForChatUI { fixture.session.attachments.count == 1 }
+        let stored = try #require(fixture.session.attachments.first)
+        #expect(stored.type == .image)
+        #expect(stored.byteCount ?? 0 > 0)
+        #expect(FileManager.default.fileExists(atPath: stored.fileURL.path))
+        #expect(FileManager.default.fileExists(atPath: try #require(stored.thumbnailURL).path))
+        #expect(input.string == "ordinary **literal** text")
+        #expect(!uiDescendants(chat.view).compactMap { $0 as? ChatAttachmentStrip }.first!.isHidden)
+        #expect(chat.handleSubmitShortcut())
+        try await waitForChatUI { !fixture.session.isSending && fixture.session.messages.count == 2 }
+        #expect(fixture.session.messages.first?.attachments == [stored])
+        #expect(fixture.session.attachments.isEmpty)
+        let record = try #require(try fixture.store.conversations().first)
+        #expect(record.messages.first?.attachments == [stored])
+        #expect(!String(decoding: record.messagesData, as: UTF8.self).contains("base64"))
+        let transcript = try #require(uiDescendants(chat.view).compactMap { $0 as? ChatTranscriptTextView }.first)
+        try await waitForChatUI { transcript.string.contains(stored.fileName) }
+        var thumbnails = 0
+        transcript.textStorage?.enumerateAttribute(.attachment, in: NSRange(location: 0, length: transcript.textStorage!.length)) { value, _, _ in
+            if value is NSTextAttachment { thumbnails += 1 }
+        }
+        #expect(thumbnails == 1)
+        let ids = try fixture.store.delete([record.id])
+        chat.forgetConversations(ids)
+        #expect(!FileManager.default.fileExists(atPath: stored.fileURL.path))
+    }
+
+    @Test func fileImportRemoveAndAbandonedDraftCleanupDoNotDeleteSourceFiles() async throws {
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        let chat = fixture.controller()
+        _ = chat.view
+        let file = fixture.directory.appendingPathComponent("notes.swift")
+        try Data("let answer = 42\n".utf8).write(to: file)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.writeObjects([file as NSURL])
+        #expect(chat.receiveAttachments(from: board))
+        try await waitForChatUI { fixture.session.attachments.count == 1 }
+        let first = try #require(fixture.session.attachments.first)
+        let remove = try #require(uiDescendants(chat.view).compactMap { $0 as? NSButton }.first {
+            $0.toolTip == String(format: String(localized: "Remove attachment: %@"), "notes.swift")
+        })
+        remove.performClick(nil)
+        try await waitForChatUI { !FileManager.default.fileExists(atPath: first.fileURL.path) }
+        #expect(fixture.session.attachments.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        chat.importFiles([file])
+        try await waitForChatUI { fixture.session.attachments.count == 1 }
+        let abandoned = try #require(fixture.session.attachments.first)
+        let newChat = try #require(uiDescendants(chat.view).compactMap { $0 as? NSButton }.first { $0.title == String(localized: "New Chat") })
+        newChat.performClick(nil)
+        try await waitForChatUI { !FileManager.default.fileExists(atPath: abandoned.fileURL.path) }
+        #expect(fixture.session.attachments.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(try fixture.store.conversations().isEmpty)
+        // A just-started import must not reappear after New Chat.
+        chat.importFiles([file])
+        newChat.performClick(nil)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(fixture.session.attachments.isEmpty)
+        let folders = (try? FileManager.default.contentsOfDirectory(at: fixture.processor.storageDirectory, includingPropertiesForKeys: nil)) ?? []
+        #expect(folders.isEmpty)
+    }
+
+    @Test func imageLimitAndAttachmentOnlySendingAreEnforcedByVisibleControls() async throws {
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        let chat = fixture.controller()
+        _ = chat.view
+        let image = fixture.directory.appendingPathComponent("test.png")
+        try uiPNG().write(to: image)
+        chat.importFiles(Array(repeating: image, count: 7))
+        try await waitForChatUI { fixture.session.error != nil }
+        #expect(fixture.session.attachments.isEmpty)
+        #expect(fixture.session.error == String(localized: "You can attach up to six images per message."))
+        // Concurrent paste batches reserve their slots before saving.
+        chat.importFiles(Array(repeating: image, count: 4))
+        chat.importFiles(Array(repeating: image, count: 4))
+        try await waitForChatUI { fixture.session.attachments.count == 4 }
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(fixture.session.attachments.count == 4)
+        let send = try #require(uiDescendants(chat.view).compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Send") })
+        try await waitForChatUI { send.isEnabled }
+        send.performClick(nil)
+        try await waitForChatUI { !fixture.session.isSending && fixture.session.messages.count == 2 }
+        #expect(fixture.session.messages.first?.content == "")
+        #expect(fixture.session.messages.first?.attachments.count == 4)
+    }
+
+    @Test func nativeTranscriptCopiesTheSelectedMessageOrCodeAndShowsReasoning() throws {
+        let first = "first **answer**\n```swift\nlet same = 1\n```"
+        let second = "second answer\n```swift\nlet same = 2\n```"
+        var renderer = ChatTranscriptRenderer()
+        let view = ChatTranscriptTextView()
+        view.isRichText = true
+        let storage = try #require(view.textStorage)
+        let changed = renderer.render(.init(messages: [
+            .init(role: "user", content: "literal **question**"),
+            .init(role: "assistant", content: first, reasoningContent: "quiet thought"),
+            .init(role: "user", content: "next"),
+            .init(role: "assistant", content: second),
+        ]), into: storage)
+        #expect(changed)
+        let firstIndex = (storage.string as NSString).range(of: "let same = 1").location
+        let secondIndex = (storage.string as NSString).range(of: "let same = 2").location
+        let firstActions = view.copyMenuItems(at: firstIndex)
+        let secondActions = view.copyMenuItems(at: secondIndex)
+        #expect(firstActions.map(\.title) == [String(localized: "Copy Code Block"), String(localized: "Copy Answer")])
+        #expect(firstActions.first?.representedObject as? String == "let same = 1")
+        #expect(firstActions.last?.representedObject as? String == first)
+        #expect(secondActions.first?.representedObject as? String == "let same = 2")
+        #expect(secondActions.last?.representedObject as? String == second)
+        let questionIndex = (storage.string as NSString).range(of: "literal **question**").location
+        #expect(view.copyMenuItems(at: questionIndex).isEmpty)
+        let reasoningIndex = (storage.string as NSString).range(of: "quiet thought").location
+        #expect((storage.attribute(.foregroundColor, at: reasoningIndex, effectiveRange: nil) as? NSColor)?.isEqual(NSColor.secondaryLabelColor) == true)
+        #expect(view.copyMenuItems(at: -1).isEmpty)
+        #expect(view.copyMenuItems(at: storage.length).isEmpty)
+    }
+
+    @Test func chatExpansionIsRememberedAndDoesNotWidenOtherTabs() async throws {
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        let chat = fixture.controller()
+        let main = MainContentViewController(chatController: chat)
+        _ = main.view
+        let expand = try #require(uiDescendants(chat.view).compactMap { $0 as? NSButton }.first { $0.toolTip == String(localized: "Expand chat") })
+        var reported: [NSSize] = []
+        main.onPreferredSizeChange = { reported.append($0) }
+        expand.performClick(nil)
+        #expect(chat.isExpanded)
+        #expect(fixture.defaults.bool(forKey: AIChatViewController.expandedPreferenceKey))
+        #expect(reported.last?.width == 560)
+        let expandedHeight = main.preferredContentSize.height
+        for tab in [AppState.Tab.history, .settings, .translate] {
+            SharedEnvironment.shared.appState.activeTab = tab
+            // @Published's sink runs before AppState stores the new tab.
+            await Task.yield()
+            main.view.layoutSubtreeIfNeeded()
+            try await waitForChatUI { main.preferredContentSize.width == 340 }
+        }
+        SharedEnvironment.shared.appState.activeTab = .chat
+        await Task.yield()
+        main.view.layoutSubtreeIfNeeded()
+        try await waitForChatUI { main.preferredContentSize.width == 560 }
+        let restored = fixture.controller()
+        #expect(restored.isExpanded)
+        expand.performClick(nil)
+        #expect(!chat.isExpanded)
+        #expect(main.preferredContentSize.width == 340)
+        #expect(main.preferredContentSize.height < expandedHeight)
+    }
+
+    @Test func voicePartialReplacementSendCancellationAndPermissionErrorsReachChatUI() async throws {
+        let authorization = MockSpeechAuthorizationProvider()
+        let recognizers = MockSpeechRecognizerFactory()
+        let engine = MockSpeechAudioEngine()
+        let speech = SpeechInputService(authorizationProvider: authorization, recognizerFactory: recognizers, audioEngine: engine)
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        let chat = fixture.controller(speech: speech)
+        let input = try #require(uiDescendants(chat.view).compactMap { $0 as? ChatInputTextView }.first)
+        input.string = "existing"
+        chat.textDidChange(Notification(name: NSText.didChangeNotification, object: input))
+        let microphone = try #require(uiDescendants(chat.view).compactMap { $0 as? NSButton }.first { $0.toolTip == String(localized: "Start voice input") })
+        microphone.performClick(nil)
+        try await waitForChatUI { speech.state == .listening }
+        recognizers.recognizer.lastSession?.emit("你", isFinal: false)
+        recognizers.recognizer.lastSession?.emit("你好 world", isFinal: false)
+        #expect(input.string == "existing 你好 world")
+        #expect(fixture.session.draft == "existing 你好 world")
+        #expect(microphone.toolTip == String(localized: "Stop voice input"))
+        let stale = recognizers.recognizer.lastSession
+        #expect(chat.handleSubmitShortcut())
+        #expect(speech.state == .idle)
+        #expect(engine.stopCount == 1)
+        stale?.emit("late dictation must not replace a new draft", isFinal: true)
+        try await waitForChatUI { !fixture.session.isSending && fixture.session.messages.count == 2 }
+        #expect(fixture.session.messages.first?.content == "existing 你好 world")
+        #expect(fixture.session.draft.isEmpty)
+        authorization.speechStatus = .denied
+        try await waitForChatUI { microphone.isEnabled }
+        microphone.performClick(nil)
+        try await waitForChatUI {
+            fixture.session.error == String(localized: "Speech recognition is denied. Enable LightAIBar in System Settings → Privacy & Security → Speech Recognition.")
+        }
+        #expect(speech.state == .idle)
+    }
+
+    @Test func regenerateToolbarUsesSavedUserTurnWithoutConsumingDraft() async throws {
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        let fixture = try ChatUIFixture(stream: { messages, _ in
+            let number = count.withLock { value in value += 1; return value }
+            #expect(messages.last?.content == "original")
+            #expect(messages.count == 1)
+            return AsyncThrowingStream { continuation in
+                continuation.yield(.delta("answer \(number)"))
+                continuation.yield(.finished(reason: "stop"))
+                continuation.finish()
+            }
+        })
+        defer { fixture.close() }
+        let chat = fixture.controller()
+        _ = chat.view
+        fixture.session.draft = "original"
+        #expect(chat.handleSubmitShortcut())
+        try await waitForChatUI { !fixture.session.isSending && fixture.session.messages.count == 2 }
+        fixture.session.draft = "unsent draft"
+        let regenerate = try #require(uiDescendants(chat.view).compactMap { $0 as? NSButton }.first { $0.toolTip == String(localized: "Regenerate") })
+        try await waitForChatUI { regenerate.isEnabled }
+        regenerate.performClick(nil)
+        try await waitForChatUI { fixture.session.messages.last?.content == "answer 2" }
+        #expect(fixture.session.messages.count == 2)
+        #expect(fixture.session.draft == "unsent draft")
+        #expect(try fixture.store.conversations().count == 1)
+        #expect(try fixture.store.conversations().first?.messages.last?.content == "answer 2")
+    }
+
+    @Test func realPanelShowsOneQuestionWhileRegeneratingAndRestoresOriginalOnStop() async throws {
+        let (stream, response) = AsyncThrowingStream<ChatStreamEvent, Error>.makeStream()
+        defer { response.finish() }
+        let fixture = try ChatUIFixture(stream: { _, _ in stream })
+        defer { fixture.close() }
+        let chat = fixture.controller()
+        let main = MainContentViewController(chatController: chat)
+        let panel = StatusBarPopoverPanel(contentViewController: main)
+        main.onPreferredSizeChange = { [weak panel] size in panel?.setPreferredContentSize(size) }
+        panel.setPreferredContentSize(main.preferredContentSize)
+        defer { panel.close() }
+        #expect(panel.frame.width == 340)
+        let transcript = try #require(uiDescendants(chat.view).compactMap { $0 as? ChatTranscriptTextView }.first)
+        let expand = try #require(uiDescendants(chat.view).compactMap { $0 as? NSButton }.first { $0.toolTip == String(localized: "Expand chat") })
+        expand.performClick(nil)
+        #expect(panel.frame.width == 560)
+        let original: [ChatMessage] = [.init(role: "user", content: "unique-question"), .init(role: "assistant", content: "original-answer")]
+        fixture.session.restore(messages: original)
+        fixture.session.regenerate(configuration: try fixture.settings.configuration())
+        response.yield(.reasoningDelta("streamed-thought"))
+        response.yield(.delta("replacement-in-progress"))
+        try await waitForChatUI { transcript.string.contains("replacement-in-progress") }
+        #expect(transcript.string.components(separatedBy: "unique-question").count == 2)
+        #expect(!transcript.string.contains("original-answer"))
+        #expect(transcript.string.contains("streamed-thought"))
+        fixture.session.stop()
+        try await waitForChatUI { transcript.string.contains("original-answer") }
+        #expect(!transcript.string.contains("replacement-in-progress"))
+        #expect(fixture.session.messages == original)
+    }
+
+    @Test func badFileRollsBackAlreadyImportedSiblingsWithoutDeletingOriginals() async throws {
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        let chat = fixture.controller()
+        _ = chat.view
+        let good = fixture.directory.appendingPathComponent("first.txt")
+        let bad = fixture.directory.appendingPathComponent("bad.bin")
+        try Data("original".utf8).write(to: good)
+        try Data([0, 255]).write(to: bad)
+        chat.importFiles([good, bad])
+        try await waitForChatUI {
+            guard fixture.session.error != nil else { return false }
+            return (try? FileManager.default.contentsOfDirectory(atPath: fixture.processor.storageDirectory.path))?.isEmpty == true
+        }
+        #expect(fixture.session.attachments.isEmpty)
+        #expect(try String(contentsOf: good, encoding: .utf8) == "original")
+        #expect(FileManager.default.fileExists(atPath: bad.path))
+    }
+}
+
+@MainActor
+private final class ChatUIFixture {
+    let directory: URL
+    let defaults: UserDefaults
+    let settings: AISettings
+    let session: ChatSession
+    let processor: ChatAttachmentProcessor
+    let store: ChatConversationStore
+    private let domain = "LightAIBar.ChatIntegrationUITests.\(UUID())"
+    private let previous: SharedEnvironment?
+
+    init(stream: ChatSession.Stream? = nil) throws {
+        _ = NSApplication.shared
+        previous = SharedEnvironment.shared
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("LightAIBar-UI-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defaults = UserDefaults(suiteName: domain)!
+        settings = AISettings(defaults: defaults, keychain: UIChatCredentials())
+        try settings.save(configuration: AIConfiguration(baseURL: "http://localhost:11434/v1", model: "ui-test", apiKey: "", authentication: .none), apiKeyUpdate: nil)
+        processor = try ChatAttachmentProcessor(applicationSupportDirectory: directory, bundleIdentifier: "test.LightAIBar.UI")
+        let container = try ModelContainer(for: TranslationRecord.self, ChatConversation.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        store = ChatConversationStore(context: container.mainContext, attachmentProcessor: processor)
+        session = ChatSession(stream: stream ?? { _, _ in
+            AsyncThrowingStream { continuation in
+                continuation.yield(.reasoningDelta("brief thought"))
+                continuation.yield(.delta("**answer**\n```swift\nlet x = 42\n```"))
+                continuation.yield(.finished(reason: "stop"))
+                continuation.finish()
+            }
+        })
+        SharedEnvironment.shared = SharedEnvironment(appState: AppState(), translationManager: TranslationManager(), appSettings: AppSettings(), modelContainer: container)
+    }
+
+    func controller(speech: SpeechInputService = SpeechInputService()) -> AIChatViewController {
+        AIChatViewController(session: session, settings: settings, attachmentProcessor: processor, defaults: defaults, speechService: speech)
+    }
+
+    func close() {
+        session.clear()
+        SharedEnvironment.shared = previous
+        defaults.removePersistentDomain(forName: domain)
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+@MainActor
+private final class UIChatCredentials: AICredentialStore {
+    func readAPIKey(account: String) -> String? { nil }
+    func storeAPIKey(_ value: String, account: String) {}
+    func deleteAPIKey(account: String) {}
+}
+
+@MainActor
+private func uiDescendants(_ view: NSView) -> [NSView] {
+    [view] + view.subviews.flatMap(uiDescendants)
+}
+
+@MainActor
+private func waitForChatUI(_ condition: () -> Bool) async throws {
+    for _ in 0..<400 {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(condition(), "Chat UI did not reach its expected state")
+}
+
+private func uiPNG() throws -> Data {
+    let context = try #require(CGContext(data: nil, width: 40, height: 20, bitsPerComponent: 8, bytesPerRow: 160,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+    let image = try #require(context.makeImage())
+    return try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+}

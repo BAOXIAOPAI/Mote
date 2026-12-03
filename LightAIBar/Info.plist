@@ -41,6 +41,10 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>LightAIBar uses your local network to connect to the AI services you configure.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>LightAIBar uses the microphone only when you start voice input to transcribe your question.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>LightAIBar uses speech recognition to turn your voice into editable question text. Audio may be processed by Apple.</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

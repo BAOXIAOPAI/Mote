@@ -20,17 +20,17 @@ public enum SpeechInputError: Error, Equatable, Sendable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .microphonePermissionDenied:
-            "Microphone access was denied."
+            String(localized: "Microphone access was denied.")
         case .speechRecognitionPermissionDenied:
-            "Speech recognition access was denied."
+            String(localized: "Speech recognition access was denied.")
         case .speechRecognizerUnavailable:
-            "Speech recognition is currently unavailable for the system language."
+            String(localized: "Speech recognition is currently unavailable for the system language.")
         case .audioInputUnavailable:
-            "No usable audio input is available."
+            String(localized: "No usable audio input is available.")
         case .audioEngineStartFailed:
-            "The audio engine could not be started."
+            String(localized: "The audio engine could not be started.")
         case .recognitionFailed:
-            "Speech recognition could not complete."
+            String(localized: "Speech recognition could not complete.")
         }
     }
 }
@@ -88,8 +88,14 @@ public protocol SpeechAudioEngineDriving: AnyObject {
 /// in its own Info.plist before requesting the corresponding system permissions.
 @MainActor
 public final class SpeechInputService {
-    public private(set) var state: SpeechInputState = .idle
-    public private(set) var lastError: SpeechInputError?
+    public private(set) var state: SpeechInputState = .idle {
+        didSet { if oldValue != state { onStateChange?(state) } }
+    }
+    public private(set) var lastError: SpeechInputError? {
+        didSet { if let lastError { onError?(lastError) } }
+    }
+    public var onStateChange: (@MainActor @Sendable (SpeechInputState) -> Void)?
+    public var onError: (@MainActor @Sendable (SpeechInputError) -> Void)?
 
     /// Receives the recognizer's latest partial or final transcription.
     public var onTranscription: (@MainActor @Sendable (String) -> Void)?
@@ -207,6 +213,16 @@ public final class SpeechInputService {
         }
     }
 
+    /// Ends capture immediately and invalidates all late permission/recognizer callbacks.
+    /// Used when sending, navigating away, or replacing the current draft.
+    public func cancel() {
+        activeOperation = nil
+        stopTimeout?.cancel()
+        stopTimeout = nil
+        releaseSession()
+        state = .idle
+    }
+
     private func isRequestCurrent(_ operation: UUID) -> Bool {
         activeOperation == operation && state == .requestingPermission
     }
@@ -234,7 +250,13 @@ public final class SpeechInputService {
     private func receiveTranscription(_ text: String, isFinal: Bool, operation: UUID) {
         guard activeOperation == operation, state == .listening || state == .stopping else { return }
         onTranscription?(text)
-        if isFinal, state == .stopping {
+        guard activeOperation == operation else { return }
+        if isFinal {
+            if audioEngineNeedsStop {
+                audioEngine.stop()
+                audioEngineNeedsStop = false
+            }
+            state = .stopping
             finishStopping(operation: operation, cancelSession: false)
         }
     }
@@ -261,7 +283,7 @@ public final class SpeechInputService {
 private final class AppleSpeechAuthorizationProvider: SpeechAuthorizationProviding {
     func requestSpeechRecognitionAuthorization() async -> SpeechAuthorizationStatus {
         await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { status in
+            SFSpeechRecognizer.requestAuthorization { @Sendable status in
                 let result: SpeechAuthorizationStatus
                 switch status {
                 case .authorized:
@@ -291,7 +313,7 @@ private final class AppleSpeechAuthorizationProvider: SpeechAuthorizationProvidi
             return .restricted
         case .notDetermined:
             return await withCheckedContinuation { continuation in
-                AVCaptureDevice.requestAccess(for: .audio) { granted in
+                AVCaptureDevice.requestAccess(for: .audio) { @Sendable granted in
                     continuation.resume(returning: granted ? .authorized : .denied)
                 }
             }
@@ -333,7 +355,7 @@ private final class AppleSpeechRecognizer: SpeechRecognizerProviding {
             onTranscription: onTranscription,
             onFailure: onFailure
         )
-        let task = recognizer.recognitionTask(with: request) { [weak session] result, error in
+        let task = recognizer.recognitionTask(with: request) { @Sendable [weak session] result, error in
             if error != nil {
                 Task { @MainActor [weak session] in session?.reportFailure() }
                 return
@@ -425,7 +447,7 @@ private final class AppleSpeechAudioEngine: SpeechAudioEngineDriving {
             throw SpeechInputError.audioInputUnavailable
         }
 
-        input.installTap(onBus: 0, bufferSize: 1_024, format: format) { buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 1_024, format: format) { @Sendable buffer, _ in
             bufferConsumer.appendAudioBuffer(buffer)
         }
         tapInstalled = true

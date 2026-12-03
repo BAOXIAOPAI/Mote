@@ -91,18 +91,20 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
             shutil.copy2(icon,iconset/icon.name)
         run(['iconutil','-c','icns',iconset,'-o',resources/'LightAIBar.icns'])
         (contents/'Info.plist').write_bytes(plistlib.dumps(info))
-        catalog=json.loads((ROOT/'LightAIBar/Localizable.xcstrings').read_text())
-        for language in ['en','zh-Hans']:
-            lines=[]
-            for key,entry in catalog['strings'].items():
-                value=entry.get('localizations',{}).get(language,{}).get('stringUnit',{}).get('value',key)
-                lines.append(json.dumps(key,ensure_ascii=False)+' = '+json.dumps(value,ensure_ascii=False)+';')
-            folder=resources/f'{language}.lproj'; folder.mkdir(exist_ok=True)
-            (folder/'Localizable.strings').write_text('\n'.join(lines))
+        for catalog_name in ['Localizable', 'InfoPlist']:
+            catalog=json.loads((ROOT/f'LightAIBar/{catalog_name}.xcstrings').read_text())
+            for language in ['en','zh-Hans']:
+                lines=[]
+                for key,entry in catalog['strings'].items():
+                    value=entry.get('localizations',{}).get(language,{}).get('stringUnit',{}).get('value',key)
+                    lines.append(json.dumps(key,ensure_ascii=False)+' = '+json.dumps(value,ensure_ascii=False)+';')
+                folder=resources/f'{language}.lproj'; folder.mkdir(exist_ok=True)
+                (folder/f'{catalog_name}.strings').write_text('\n'.join(lines))
         for bundle in (WORK/'.build/debug').glob('*.bundle'):
             shutil.copytree(bundle,resources/bundle.name,dirs_exist_ok=True)
         shutil.copy2(ROOT/'LICENSE',resources/'LightAIBar-LICENSE.txt')
         shutil.copy2(dep/'license',resources/'KeyboardShortcuts-LICENSE.txt')
-        run(['codesign','--force','--sign','-','--identifier',DEV_BUNDLE_ID,app])
+        run(['codesign','--force','--sign','-','--identifier',DEV_BUNDLE_ID,
+             '--entitlements',ROOT/'LightAIBar/LightAIBar.entitlements',app])
         print('Development app:',app)
 if __name__=='__main__': main()

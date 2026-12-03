@@ -1,6 +1,422 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+  "Add attachments": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Add attachments"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "添加附件"
+        }
+      }
+    }
+  },
+  "Attachments": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Attachments"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "附件"
+        }
+      }
+    }
+  },
+  "Choose files…": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Choose files…"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "选择文件…"
+        }
+      }
+    }
+  },
+  "Choose images…": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Choose images…"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "选择图片…"
+        }
+      }
+    }
+  },
+  "Collapse chat": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Collapse chat"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "收起快问"
+        }
+      }
+    }
+  },
+  "Copy Code Block": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Copy Code Block"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "复制代码块"
+        }
+      }
+    }
+  },
+  "Expand chat": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Expand chat"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "展开快问"
+        }
+      }
+    }
+  },
+  "Pasted image": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Pasted image"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "粘贴的图片"
+        }
+      }
+    }
+  },
+  "Processing attachments…": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Processing attachments…"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "正在处理附件…"
+        }
+      }
+    }
+  },
+  "Regenerate": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Regenerate"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "重新生成"
+        }
+      }
+    }
+  },
+  "Remove attachment: %@": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Remove attachment: %@"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "移除附件：%@"
+        }
+      }
+    }
+  },
+  "Start voice input": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Start voice input"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "开始语音输入"
+        }
+      }
+    }
+  },
+  "Stop voice input": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Stop voice input"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "停止语音输入"
+        }
+      }
+    }
+  },
+  "You can attach up to six images per message.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "You can attach up to six images per message."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "每条消息最多可附加六张图片。"
+        }
+      }
+    }
+  },
+  "Microphone access was denied.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Microphone access was denied."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "麦克风访问权限被拒绝。"
+        }
+      }
+    }
+  },
+  "Speech recognition access was denied.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Speech recognition access was denied."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "语音识别访问权限被拒绝。"
+        }
+      }
+    }
+  },
+  "Speech recognition is currently unavailable for the system language.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Speech recognition is currently unavailable for the system language."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "当前系统语言的语音识别暂不可用。"
+        }
+      }
+    }
+  },
+  "No usable audio input is available.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "No usable audio input is available."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "没有可用的音频输入设备。"
+        }
+      }
+    }
+  },
+  "The audio engine could not be started.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "The audio engine could not be started."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "无法启动音频引擎。"
+        }
+      }
+    }
+  },
+  "Speech recognition could not complete.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Speech recognition could not complete."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "语音识别未能完成。"
+        }
+      }
+    }
+  },
+  "Microphone access is denied. Enable LightAIBar in System Settings → Privacy & Security → Microphone.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Microphone access is denied. Enable LightAIBar in System Settings → Privacy & Security → Microphone."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "麦克风权限被拒绝。请在“系统设置 → 隐私与安全性 → 麦克风”中开启 LightAIBar 的访问权限。"
+        }
+      }
+    }
+  },
+  "Speech recognition is denied. Enable LightAIBar in System Settings → Privacy & Security → Speech Recognition.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Speech recognition is denied. Enable LightAIBar in System Settings → Privacy & Security → Speech Recognition."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "语音识别权限被拒绝。请在“系统设置 → 隐私与安全性 → 语音识别”中开启 LightAIBar 的访问权限。"
+        }
+      }
+    }
+  },
+  "Speech recognition is unavailable for the system language. Check your network or try again later.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Speech recognition is unavailable for the system language. Check your network or try again later."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "当前系统语言的语音识别暂不可用，请检查网络或稍后重试。"
+        }
+      }
+    }
+  },
+  "No microphone is available. Check your audio input in System Settings.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "No microphone is available. Check your audio input in System Settings."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "没有可用的麦克风，请在系统设置中检查音频输入。"
+        }
+      }
+    }
+  },
+  "Could not start the microphone. Check your audio input and try again.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Could not start the microphone. Check your audio input and try again."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "无法启动麦克风，请检查音频输入后重试。"
+        }
+      }
+    }
+  },
+  "Speech recognition stopped unexpectedly. Your transcribed text is kept; try again.": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Speech recognition stopped unexpectedly. Your transcribed text is kept; try again."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "语音识别意外停止，已保留转写文字，请重试。"
+        }
+      }
+    }
+  },
   "AI settings": {
     "localizations": {
       "zh-Hans": {

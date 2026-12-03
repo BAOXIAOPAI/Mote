@@ -7,6 +7,9 @@
 ## 功能
 
 - **快问**：在菜单栏面板向已配置的 Chat Completions 服务提问，可从会话工具栏切换已保存的 Profile/模型而保留上下文。支持 HTTPS、本机免密钥服务，以及显式开启的局域网或 Tailscale HTTP 地址。支持流式逐段显示与整段 JSON 返回，回车或 `⌘Return` 发送，`Shift+Return` 换行；生成中可随时停止并保留原问题，追问默认发送完整对话上下文。会话自动保存在本机 SwiftData 历史中，可搜索、收藏、删除并恢复继续追问；API 密钥和自定义请求头按配置和服务来源保存在 macOS 钥匙串。
+- **图片与文件**：快问输入框支持 `⌘V` 粘贴图片、拖放文件、点击 `+` 选图或选文件；发送前可在缩略图/文件条删除。单条最多 6 张图片，长边降采样至 2048 像素；支持 UTF-8 文本、代码、配置和原生 PDF 文本提取，单文件上限 20 MiB。不支持二进制文档、加密/禁止复制或无文本的扫描 PDF（不做 OCR）。纯文本请求仍发送字符串，含图片才使用 OpenAI 多模态数组；文本与 PDF 内容带文件名注入消息。图片能力取决于所选模型，不支持时直接显示服务端错误。
+- **语音输入**：点击麦克风开始/结束，实时转写为可编辑文本；发送、新对话、恢复历史或离开快问时结束录音。首次使用请求麦克风与语音识别权限，拒绝时显示系统设置指引。使用 Apple 原生语音识别，音频可能由 Apple 处理；AI 服务只收到转写后的文字，不收到录音。
+- **阅读与操作**：原生 Markdown（标题、加粗、斜体、列表、行内代码及围栏代码块），对话区右键可复制任意单条回答或所在代码块；服务端返回的 `reasoning_content` 以弱化样式显示并保存在本地。工具栏可重新生成最后一条回答，失败/停止不丢原回答或未发送草稿；展开/收起在 340pt 与 560pt 间切换并记忆，其他 Tab 仍使用原来的紧凑宽度。
 - **翻译**：Apple 翻译（本机离线）和 Google 翻译（免密钥端点），可以调整引擎顺序，一个引擎失败或超时就自动换下一个。
 - **历史**：复用一个历史页面切换快问会话与翻译记录；翻译历史支持搜索和收藏，最多 500 条，收藏不计入上限。
 - 全局快捷键（默认 `⌥⌘T`）、开机启动、跟随系统深浅色、中英文界面。
@@ -44,7 +47,9 @@ python3 scripts/build-local.py --package   # 构建并打包开发版
 open "work/LightAIBar Dev.app"
 ```
 
-本地测试使用模拟响应覆盖快问的分片、断流、停止、整段 JSON、长上下文和模型切换，以及 SwiftData 会话持久化、旧翻译库迁移、历史交互和 Google 翻译回归，无需配置 AI 服务或访问真实服务。全部用例统一使用 Swift Testing，可通过本地脚本或上面的 `xcodebuild … test` 命令运行。
+本地测试使用模拟响应覆盖快问的分片、断流、停止、整段 JSON、长上下文、模型切换、多模态序列化、图片压缩、文本/PDF 解析、附件落盘与删除、推理分片和重新生成；同时验证语音服务状态机、Markdown/复制、输入区交互、宽窗切换、SwiftData 持久化/旧翻译库迁移、历史交互及翻译回归。测试使用临时附件目录、内存数据库和模拟网络，不需要真实 API 密钥或麦克风权限。全部用例统一使用 Swift Testing，可通过本地脚本或上面的 `xcodebuild … test` 命令运行。
+
+自动化测试不能替代真实麦克风、系统权限弹窗、Apple 语音服务和指定视觉模型的端到端验收；这些需要在本机授权并配置服务后人工验证。
 
 首次运行会从 GitHub 下载固定版本的 KeyboardShortcuts 2.4.0。开发版只做了本地 ad-hoc 签名，没有发布签名和公证。如果旧的开发版还在运行，先从菜单栏退出再打开新包。
 
@@ -59,9 +64,12 @@ open "work/LightAIBar Dev.app"
 | --- | --- |
 | 设置 | `~/Library/Preferences/com.baoxiaopai.LightAIBar.plist` |
 | 快问与翻译历史 | `~/Library/Application Support/com.baoxiaopai.LightAIBar/default.store` |
+| 图片与附件原文/缩略图 | `~/Library/Application Support/com.baoxiaopai.LightAIBar/chat-attachments/<conversationID>/<attachmentID>/` |
 | API 密钥 | 钥匙串中的通用密码，服务名 `com.baoxiaopai.LightAIBar.ai-naming` |
 
-开发版把表中的 `com.baoxiaopai.LightAIBar` 换成 `com.baoxiaopai.LightAIBar.dev`。
+开发版把表中的 `com.baoxiaopai.LightAIBar` 换成 `com.baoxiaopai.LightAIBar.dev`。SwiftData 只保存消息和附件引用，不保存图片 base64；删除会话或清空未收藏时同步清理对应附件目录，不影响收藏会话和翻译历史。发送前移除的附件及放弃的新对话草稿也会清理，不删除用户选取的原文件。
+
+内容会发送给当前配置的 AI 服务，包括完整会话、附图与文件提取文本；请勿附加不希望发送给该服务的资料。AISettings 现有偏好设置键与 Keychain service/account 命名保持兼容。
 
 ## 文档
 

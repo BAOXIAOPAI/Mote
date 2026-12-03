@@ -111,7 +111,9 @@ final class StatusBarPopoverPanel: NSPanel {
     /// given screen-coordinate rect (typically the status-item button's frame).
     func anchor(below rect: NSRect, gap: CGFloat = 2) {
         let width = frame.width
-        let topLeftX = rect.midX - width / 2
+        let desiredX = rect.midX - width / 2
+        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: rect.midX, y: rect.midY)) }
+        let topLeftX = screen.map { max($0.visibleFrame.minX, min(desiredX, $0.visibleFrame.maxX - width)) } ?? desiredX
         let topLeftY = rect.minY - gap
         setFrameTopLeftPoint(NSPoint(x: topLeftX, y: topLeftY))
         // Icon midX in panel-local coords = icon midX on screen − panel origin X.
@@ -126,9 +128,14 @@ final class StatusBarPopoverPanel: NSPanel {
         // `setContentSize` pins the frame's bottom-left origin, so shrinking
         // (e.g. History → Translate tab switch) drops the top edge away from
         // the status icon. Re-pin the top-left so the arrow stays anchored.
-        let topLeft = NSPoint(x: frame.minX, y: frame.maxY)
+        let arrowScreenX = frame.minX + effectView.arrowCenterX
+        let visible = screen?.visibleFrame
+        let desiredX = arrowScreenX - size.width / 2
+        let x = visible.map { max($0.minX, min(desiredX, $0.maxX - size.width)) } ?? desiredX
+        let topLeft = NSPoint(x: x, y: frame.maxY)
         setContentSize(NSSize(width: size.width, height: size.height + Self.arrowHeight))
         setFrameTopLeftPoint(topLeft)
+        effectView.arrowCenterX = arrowScreenX - frame.minX
     }
 }
 

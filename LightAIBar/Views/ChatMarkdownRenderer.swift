@@ -67,7 +67,7 @@ struct ChatMarkdownRenderer {
 
     private enum Block {
         case heading(level: Int, text: String)
-        case list(ordered: Bool, marker: String, text: String)
+        case list(ordered: Bool, marker: String, text: String, indentation: Int)
         case paragraph(String)
         case blank
         case code(CodeBlock)
@@ -128,7 +128,7 @@ struct ChatMarkdownRenderer {
             }
 
             if let list = listItem(in: line) {
-                blocks.append(.list(ordered: list.ordered, marker: list.marker, text: list.text))
+                blocks.append(.list(ordered: list.ordered, marker: list.marker, text: list.text, indentation: list.indentation))
                 index += 1
                 continue
             }
@@ -257,7 +257,7 @@ struct ChatMarkdownRenderer {
         return (level, text)
     }
 
-    private func listItem(in line: String) -> (ordered: Bool, marker: String, text: String)? {
+    private func listItem(in line: String) -> (ordered: Bool, marker: String, text: String, indentation: Int)? {
         let start = line.firstNonWhitespaceIndex
         guard start < line.endIndex else { return nil }
         let remainder = line[start...]
@@ -266,7 +266,7 @@ struct ChatMarkdownRenderer {
             let afterMarker = remainder.index(after: remainder.startIndex)
             guard afterMarker < remainder.endIndex, remainder[afterMarker].isWhitespace else { return nil }
             let textStart = remainder[afterMarker...].firstIndex(where: { !$0.isWhitespace }) ?? remainder.endIndex
-            return (false, "•", String(remainder[textStart...]))
+            return (false, "•", String(remainder[textStart...]), line.distance(from: line.startIndex, to: start))
         }
 
         var cursor = remainder.startIndex
@@ -278,10 +278,10 @@ struct ChatMarkdownRenderer {
         let markerEnd = remainder.index(after: cursor)
         guard markerEnd < remainder.endIndex, remainder[markerEnd].isWhitespace else { return nil }
         let textStart = remainder[markerEnd...].firstIndex(where: { !$0.isWhitespace }) ?? remainder.endIndex
-        return (true, String(remainder[..<markerEnd]), String(remainder[textStart...]))
+        return (true, String(remainder[..<markerEnd]), String(remainder[textStart...]), line.distance(from: line.startIndex, to: start))
     }
 
-    private func reasoningOpening(in text: String) -> ReasoningOpening? {
+    private func reasoningOpening(in text: String, at index: String.Index? = nil) -> ReasoningOpening? {
         let definitions: [(String, [String])] = [
             ("<think>", ["</think>"]),
             ("<thinking>", ["</thinking>"]),
@@ -291,7 +291,8 @@ struct ChatMarkdownRenderer {
 
         var best: ReasoningOpening?
         for (opening, closings) in definitions {
-            guard let range = text.range(of: opening, options: [.caseInsensitive]) else { continue }
+            let options: String.CompareOptions = index == nil ? [.caseInsensitive] : [.caseInsensitive, .anchored]
+            guard let range = text.range(of: opening, options: options, range: (index ?? text.startIndex)..<text.endIndex) else { continue }
             if best == nil || range.lowerBound < best!.range.lowerBound {
                 best = ReasoningOpening(range: range, closingTokens: closings)
             }
@@ -326,9 +327,9 @@ struct ChatMarkdownRenderer {
             switch block {
             case let .heading(level, text):
                 appendInline(text, to: result, attributes: headingAttributes(level: level))
-            case let .list(ordered, marker, text):
-                let attributes = listAttributes()
-                result.append(NSAttributedString(string: ordered ? marker + " " : marker + " ", attributes: attributes))
+            case let .list(_, marker, text, indentation):
+                let attributes = listAttributes(indentation: indentation)
+                result.append(NSAttributedString(string: marker + "\t", attributes: attributes))
                 appendInline(text, to: result, attributes: attributes)
             case let .paragraph(text):
                 appendInline(text, to: result, attributes: bodyAttributes())
@@ -343,6 +344,12 @@ struct ChatMarkdownRenderer {
     }
 
     private func appendCodeBlock(_ codeBlock: CodeBlock, to result: NSMutableAttributedString) {
+        let start = result.length
+        defer {
+            if result.length > start {
+                result.addAttribute(.chatCodeSource, value: codeBlock.code, range: NSRange(location: start, length: result.length - start))
+            }
+        }
         let codeAttributes = codeAttributes()
         if let language = codeBlock.language {
             var labelAttributes = codeAttributes
@@ -373,9 +380,8 @@ struct ChatMarkdownRenderer {
         }
 
         while index < text.endIndex {
-            if allowReasoning,
-               let opening = reasoningOpening(in: text),
-               opening.range.lowerBound == index {
+            if allowReasoning, text[index] == "<",
+               let opening = reasoningOpening(in: text, at: index) {
                 flushLiteral(until: index)
                 let contentStart = opening.range.upperBound
                 if let closing = closingRange(in: text, after: contentStart, tokens: opening.closingTokens) {
@@ -423,6 +429,20 @@ struct ChatMarkdownRenderer {
                 inlineCode[.foregroundColor] = NSColor.textColor
                 inlineCode[.backgroundColor] = codeBackgroundColor
                 result.append(NSAttributedString(string: content, attributes: inlineCode))
+                index = closing.upperBound
+                literalStart = index
+                continue
+            }
+
+            if character == "[", let separator = text.range(of: "](", range: index..<text.endIndex),
+               let closing = text.range(of: ")", range: separator.upperBound..<text.endIndex),
+               let url = URL(string: String(text[separator.upperBound..<closing.lowerBound])),
+               ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+                flushLiteral(until: index)
+                var link = attributes
+                link[.link] = url
+                link[.foregroundColor] = NSColor.linkColor
+                appendInline(String(text[text.index(after: index)..<separator.lowerBound]), to: result, attributes: link)
                 index = closing.upperBound
                 literalStart = index
                 continue
@@ -539,12 +559,13 @@ struct ChatMarkdownRenderer {
         ]
     }
 
-    private func listAttributes() -> [NSAttributedString.Key: Any] {
+    private func listAttributes(indentation: Int) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 2
         paragraph.paragraphSpacing = 2
-        paragraph.firstLineHeadIndent = 0
-        paragraph.headIndent = 18
+        paragraph.firstLineHeadIndent = CGFloat(indentation) * 5
+        paragraph.headIndent = paragraph.firstLineHeadIndent + 20
+        paragraph.tabStops = [NSTextTab(textAlignment: .left, location: paragraph.headIndent)]
         return [
             .font: NSFont.systemFont(ofSize: 13),
             .foregroundColor: NSColor.labelColor,

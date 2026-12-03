@@ -50,6 +50,8 @@ final class StatusBarController {
         statusPanelContentVC.onPreferredSizeChange = { [weak newPanel] size in
             newPanel?.setPreferredContentSize(size)
         }
+        // Embedding loads the initial tab before the callback above is installed.
+        newPanel.setPreferredContentSize(statusPanelContentVC.preferredContentSize)
 
         NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification,
@@ -160,7 +162,8 @@ final class StatusBarController {
 
     private func statusPanelDidResignKey() {
         guard let panel = statusPanel, panel.isVisible else { return }
-        if appState.isPanelPinned { return }
+        // The attachment picker is a sheet owned by this panel, not an outside click.
+        if panel.attachedSheet != nil || statusPanelContentVC.hasPendingVoiceAuthorization || appState.isPanelPinned { return }
         statusPanelAutoClosedEventTimestamp = NSApp.currentEvent?.timestamp
         panel.close()
     }
