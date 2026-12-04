@@ -264,10 +264,16 @@ final class AISettings {
         loadProfiles()
     }
 
-    func configuration() throws -> AIConfiguration {
-        var configuration = activeProfile.configurationWithoutKey
-        let credentials = try credentials(for: baseURL)
-        configuration.profileID = activeProfileID
+    func configuration(profileID: UUID? = nil) throws -> AIConfiguration {
+        let id = profileID ?? activeProfileID
+        guard let profile = profiles.first(where: { $0.id == id }) else {
+            throw AIServiceError.missingConfiguration
+        }
+        var configuration = profile.configurationWithoutKey
+        // Validate the address before looking up credentials (including blank profiles).
+        _ = try configuration.endpointURL(requireAPIKey: false)
+        let credentials = try credentials(for: profile.baseURL, profileID: id)
+        configuration.profileID = id
         configuration.apiKey = credentials.key
         configuration.customHeaders = credentials.headers
         _ = try configuration.endpointURL()

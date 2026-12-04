@@ -6,7 +6,24 @@ final class AppSettings: ObservableObject {
     static let minEngineTimeoutSeconds = 1
     static let defaultEngineTimeoutSeconds = 5
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+
+    /// nil follows the active quick-chat profile. A missing pinned profile is
+    /// not silently replaced with a different provider.
+    var aiTranslationProfileID: UUID? {
+        get { defaults.string(forKey: Keys.aiTranslationProfileID).flatMap(UUID.init(uuidString:)) }
+        set { defaults.set(newValue?.uuidString, forKey: Keys.aiTranslationProfileID) }
+    }
+
+    var aiTranslationPrompt: AITranslationPrompt {
+        get {
+            defaults.string(forKey: Keys.aiTranslationPrompt)
+                .flatMap(AITranslationPrompt.init(template:)) ?? .standard
+        }
+        set {
+            defaults.set(newValue == .standard ? nil : newValue.template, forKey: Keys.aiTranslationPrompt)
+        }
+    }
 
     /// User's preferred ordering of every supported engine. The list always
     /// contains `TranslationEngineType.allCases` — engines aren't added or
@@ -34,7 +51,7 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    /// Unified per-engine request timeout in whole seconds. Clamped to
+    /// Apple / Google request timeout in whole seconds. Clamped to
     /// `minEngineTimeoutSeconds` on write so the setter can't produce a zero/
     /// negative timeout that would collapse the chain into instant failure.
     @Published var engineTimeoutSeconds: Int {
@@ -60,8 +77,8 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    init() {
-        let d = UserDefaults.standard
+    init(defaults d: UserDefaults = .standard) {
+        defaults = d
 
         let savedOrder: [TranslationEngineType]
         if let raw = d.array(forKey: Keys.engineList) as? [String] {
@@ -122,9 +139,11 @@ final class AppSettings: ObservableObject {
         guard engineList.indices.contains(source) else { return }
         let clampedDest = max(0, min(destination, engineList.count))
         guard source != clampedDest, source + 1 != clampedDest else { return }
-        let item = engineList.remove(at: source)
+        var reordered = engineList
+        let item = reordered.remove(at: source)
         let insertIndex = clampedDest > source ? clampedDest - 1 : clampedDest
-        engineList.insert(item, at: insertIndex)
+        reordered.insert(item, at: insertIndex)
+        engineList = reordered
     }
 
     /// Make sure the ordering contains every supported engine. Preserves the
@@ -145,6 +164,8 @@ final class AppSettings: ObservableObject {
         static let engineList = "engineList"
         static let enabledEngines = "enabledEngines"
         static let engineTimeoutSeconds = "engineTimeoutSeconds"
+        static let aiTranslationProfileID = "aiTranslation.profileID"
+        static let aiTranslationPrompt = "aiTranslation.prompt"
         static let sourceLanguage = "sourceLanguage"
         static let targetLanguage = "targetLanguage"
     }

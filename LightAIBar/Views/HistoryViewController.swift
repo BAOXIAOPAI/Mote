@@ -216,7 +216,7 @@ final class HistoryViewController: NSViewController {
             onSelectConversation?(filteredConversations[index])
         } else {
             guard filteredRecords.indices.contains(index) else { return }
-            openRecord(filteredRecords[index])
+            restoreTranslation(filteredRecords[index])
         }
     }
 
@@ -277,7 +277,7 @@ final class HistoryViewController: NSViewController {
         else { alert.runModal() }
     }
 
-    private func openRecord(_ record: TranslationRecord) {
+    func restoreTranslation(_ record: TranslationRecord) {
         appState.isReplayingContent = true
         SharedEnvironment.shared.translationManager.cancelTranslation()
         SharedEnvironment.shared.translationManager.endCurrentSession()

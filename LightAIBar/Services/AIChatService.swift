@@ -72,7 +72,9 @@ struct AIChatService: Sendable {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    try await send(messages, configuration: configuration) { continuation.yield($0) }
+                    try await send(messages, configuration: configuration, systemPrompt: Self.systemPrompt) {
+                        continuation.yield($0)
+                    }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -84,11 +86,16 @@ struct AIChatService: Sendable {
 
     /// The complete answer, for callers that don't show progress (Test Connection).
     func reply(to messages: [ChatMessage], configuration: AIConfiguration) async throws -> String {
-        try Task.checkCancellation()
+        let answer = try await completion(to: messages, configuration: configuration, systemPrompt: Self.systemPrompt)
+        return answer.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Reuse the same transport for other single-shot tasks, without injecting
+    /// chat instructions or collecting reasoning. Keep the output's formatting.
+    func completion(to messages: [ChatMessage], configuration: AIConfiguration, systemPrompt: String?) async throws -> String {
         var answer = ""
         var reason: String?
-        for try await event in stream(messages, configuration: configuration) {
-            try Task.checkCancellation()
+        try await send(messages, configuration: configuration, systemPrompt: systemPrompt) { event in
             switch event {
             case .delta(let text): answer += text
             case .reasoningDelta: break
@@ -96,14 +103,14 @@ struct AIChatService: Sendable {
             }
         }
         try Task.checkCancellation()
-        let content = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         if reason == "length" { throw ChatError.outputLimit }
         if reason == "content_filter" { throw ChatError.filtered }
-        guard !content.isEmpty, reason == nil || reason == "stop" else { throw ChatError.invalidResponse }
-        return content
+        guard reason == nil || reason == "stop",
+              !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ChatError.invalidResponse }
+        return answer
     }
 
-    private func send(_ messages: [ChatMessage], configuration: AIConfiguration,
+    private func send(_ messages: [ChatMessage], configuration: AIConfiguration, systemPrompt: String?,
                       emit: (ChatStreamEvent) -> Void) async throws {
         try Task.checkCancellation()
         guard let last = messages.last, last.role == "user",
@@ -123,9 +130,8 @@ struct AIChatService: Sendable {
         request.setValue(configuration.streaming ? "text/event-stream, application/json" : "application/json",
                          forHTTPHeaderField: "Accept")
         var requestMessages = messages
-        if configuration.systemRole != .none {
-            let role = configuration.systemRole == .developer ? "developer" : "system"
-            requestMessages.insert(ChatMessage(role: role, content: Self.systemPrompt), at: 0)
+        if let systemPrompt, configuration.systemRole != .none {
+            requestMessages.insert(ChatMessage(role: configuration.systemRole.rawValue, content: systemPrompt), at: 0)
         }
         // 在创建网络任务之前加载所有轮次的引用；任一附件缺失或不安全都整次失败。
         let contents = try await requestContents(for: requestMessages)

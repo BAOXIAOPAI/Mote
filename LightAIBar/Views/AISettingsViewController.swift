@@ -106,7 +106,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
     }
 
     private func buildLayout() {
-        let description = hint(String(localized: "Use an OpenAI-compatible Chat Completions service. Chat uses the selected profile. Translate keeps its existing engines."))
+        let description = hint(String(localized: "Use an OpenAI-compatible Chat Completions service. Quick Chat uses the active profile. AI Translation can follow it or use a different profile."))
         profilePopup.target = self
         profilePopup.action = #selector(selectProfile)
         let addProfile = NSButton(title: "+", target: self, action: #selector(addProfile))

@@ -50,6 +50,7 @@ final class EngineRowView: NSView {
     private let iconView = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private let handleView = NSImageView()
+    private let configureButton = NSButton()
 
     private var onToggle: (() -> Void)?
     private var onDragHandleMouseDown: ((NSEvent) -> Void)?
@@ -91,6 +92,15 @@ final class EngineRowView: NSView {
         addSubview(iconView)
         addSubview(label)
 
+        configureButton.title = String(localized: "Configure…")
+        configureButton.bezelStyle = .rounded
+        configureButton.controlSize = .small
+        configureButton.target = self
+        configureButton.action = #selector(configureAITranslation)
+        configureButton.setAccessibilityLabel(String(localized: "Configure AI Translation"))
+        configureButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(configureButton)
+
         NSLayoutConstraint.activate([
             checkbox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             checkbox.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -107,7 +117,9 @@ final class EngineRowView: NSView {
 
             label.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: configureButton.leadingAnchor, constant: -8),
+            configureButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            configureButton.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
@@ -123,7 +135,9 @@ final class EngineRowView: NSView {
         self.onDragHandleMouseDown = onDragHandleMouseDown
         iconView.image = NSImage(systemSymbolName: engine.iconName, accessibilityDescription: nil)
         label.stringValue = engine.displayName
+        checkbox.setAccessibilityLabel(engine.displayName)
         checkbox.state = isEnabled ? .on : .off
+        configureButton.isHidden = engine != .ai
         // "At least one engine must stay on": when the checkbox represents the
         // only enabled engine, disable it so the user can't uncheck it. Rows
         // that are already off stay enabled so the user can turn them on.
@@ -132,13 +146,12 @@ final class EngineRowView: NSView {
 
     @objc private func checkboxClicked() { onToggle?() }
 
-    /// Whole-row drag, except over the checkbox: clicks on the checkbox stay
-    /// on the checkbox so the toggle still works, while clicks anywhere else
-    /// (handle, icon, label, padding) route to `self.mouseDown` and start
-    /// the reorder tracking loop.
+    @objc private func configureAITranslation() { AITranslationSettingsViewController.show() }
+
+    /// Keep clicks on controls out of the whole-row drag tracking loop.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
-        if checkbox.frame.contains(local) {
+        if checkbox.frame.contains(local) || (!configureButton.isHidden && configureButton.frame.contains(local)) {
             return super.hitTest(point)
         }
         // Only claim the hit when the point is actually inside our bounds —

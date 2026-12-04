@@ -16,10 +16,26 @@ final class TranslationManager {
 
     private var settings: AppSettings { SharedEnvironment.shared.appSettings }
 
+    private struct ChainSettings {
+        let engines: [TranslationEngineType]
+        let timeoutSeconds: Int
+        let ai: (profile: AITranslationEngine.ProfileSnapshot, prompt: AITranslationPrompt)?
+
+        @MainActor
+        init(_ settings: AppSettings) {
+            engines = settings.activeEngines
+            timeoutSeconds = settings.engineTimeoutSeconds
+            ai = engines.contains(.ai)
+                ? (.init(settings: .shared, pinnedID: settings.aiTranslationProfileID), settings.aiTranslationPrompt)
+                : nil
+        }
+    }
+
     func translateWithDebounce(appState: AppState) {
         debounceTask?.cancel()
 
-        let text = appState.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let input = appState.inputText
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             appState.outputText = ""
             appState.error = nil
@@ -44,6 +60,7 @@ final class TranslationManager {
             return
         }
 
+        let chain = ChainSettings(settings)
         appState.isTranslating = true
         appState.error = nil
 
@@ -60,84 +77,98 @@ final class TranslationManager {
                 text: text
             )
 
-            await runChain(text: text, source: detectedSource, target: target, appState: appState)
+            await runChain(chain, input: input, trimmedText: text, source: detectedSource, target: target, appState: appState)
         }
     }
 
-    /// Walk the user-defined engine list top-to-bottom, applying the unified
-    /// timeout to each attempt. The first engine to return a result wins; if
-    /// every engine errors out (including timeouts), surface either the
-    /// language-pack hint (if Apple was among the failures and no download
-    /// was installed) or the generic all-failed message.
     private func runChain(
-        text: String,
+        _ chain: ChainSettings,
+        input: String,
+        trimmedText: String,
         source: SupportedLanguage,
         target: SupportedLanguage,
         appState: AppState
     ) async {
-        let list = settings.activeEngines
-        let timeoutSeconds = settings.engineTimeoutSeconds
-        let timeoutInterval = TimeInterval(timeoutSeconds)
-
-        guard !list.isEmpty else {
-            appState.error = .allEnginesFailed
-            appState.isTranslating = false
-            return
-        }
-
-        var sawLangPackError = false
-        var missingPacks: [SupportedLanguage] = []
-
-        for engineType in list {
-            if Task.isCancelled { return }
-            let engine = makeEngine(for: engineType, timeout: timeoutInterval)
-            do {
-                let result = try await withEngineTimeout(seconds: timeoutSeconds) {
-                    try await engine.translate(text: text, from: source, to: target)
+        do {
+            let result = try await Self.firstSuccessfulTranslation(
+                through: chain.engines, from: source, to: target
+            ) { type in
+                appState.currentEngineType = type
+                let timeout = Duration.seconds(chain.timeoutSeconds)
+                switch type {
+                case .apple:
+                    return (AppleTranslationEngineAdapter(), trimmedText, timeout)
+                case .google:
+                    return (GoogleTranslationEngine(timeout: TimeInterval(chain.timeoutSeconds)), trimmedText, timeout)
+                case .ai:
+                    guard let ai = chain.ai else { throw AIServiceError.missingConfiguration }
+                    let engine = try AITranslationEngine(settings: .shared, profile: ai.profile, prompt: ai.prompt)
+                    return (engine, input, engine.timeout)
                 }
-                if Task.isCancelled { return }
-                appState.outputText = result.translatedText
-                appState.currentEngineType = result.engineType
-                appState.isTranslating = false
-                appState.error = nil
-                saveHistoryRecord(
-                    sourceText: text,
-                    targetText: result.translatedText,
-                    sourceLanguage: result.detectedSourceLanguage ?? source,
-                    targetLanguage: target,
-                    engineType: result.engineType
-                )
-                return
-            } catch {
-                if let te = error as? TranslationError,
-                   case .languagePackNotInstalled(let missing) = te {
-                    sawLangPackError = true
-                    for m in missing where !missingPacks.contains(m) {
-                        missingPacks.append(m)
-                    }
-                }
-                continue
             }
+            guard !Task.isCancelled else { return }
+            appState.outputText = result.translatedText
+            appState.currentEngineType = result.engineType
+            appState.error = nil
+            saveHistoryRecord(
+                sourceText: result.engineType == .ai ? input : trimmedText,
+                targetText: result.translatedText,
+                sourceLanguage: result.detectedSourceLanguage ?? source,
+                targetLanguage: target,
+                engineType: result.engineType
+            )
+        } catch {
+            guard !Task.isCancelled else { return }
+            appState.outputText = ""
+            appState.error = (error as? TranslationError) ?? .allEnginesFailed
         }
-
-        if Task.isCancelled { return }
-        appState.outputText = ""
-        appState.error = sawLangPackError
-            ? .languagePackNotInstalled(missingPacks)
-            : .allEnginesFailed
         appState.isTranslating = false
     }
 
-    private func makeEngine(
-        for type: TranslationEngineType,
-        timeout: TimeInterval
-    ) -> any TranslationEngineProtocol {
-        switch type {
-        case .apple:
-            return AppleTranslationEngineAdapter()
-        case .google:
-            return GoogleTranslationEngine(timeout: timeout)
+    /// Construct engines lazily: an earlier success never touches AI credentials
+    /// or sends the input to a later provider. Each attempt has its own deadline.
+    static func firstSuccessfulTranslation(
+        through list: [TranslationEngineType],
+        from source: SupportedLanguage,
+        to target: SupportedLanguage,
+        attempt: (TranslationEngineType) throws -> (engine: any TranslationEngineProtocol, text: String, timeout: Duration)
+    ) async throws -> TranslationResult {
+        var missingPacks: [SupportedLanguage]?
+        var aiError: TranslationError?
+
+        for type in list {
+            try Task.checkCancellation()
+            do {
+                let (engine, text, timeout) = try attempt(type)
+                let result = try await withEngineTimeout(timeout) {
+                    try await engine.translate(text: text, from: source, to: target)
+                }
+                try Task.checkCancellation()
+                return result
+            } catch {
+                try Task.checkCancellation()
+                if case .languagePackNotInstalled(let missing) = error as? TranslationError {
+                    missingPacks = missing
+                } else if type == .ai {
+                    // Do not put arbitrary server diagnostics (which may echo the
+                    // source text) into the compact translation panel.
+                    let message: String
+                    if case .httpFailure(let status, _) = error as? AIServiceError {
+                        message = AIServiceError.httpFailure(statusCode: status, detail: nil).localizedMessage
+                    } else if error as? EngineError == .timedOut {
+                        message = AIServiceError.timedOut.localizedMessage
+                    } else if case .providerFailure = error as? AIServiceError {
+                        message = AIServiceError.serverError.localizedMessage
+                    } else {
+                        message = (error as? LocalizedError)?.errorDescription ?? AIServiceError.networkError.localizedMessage
+                    }
+                    aiError = .engineError(message)
+                }
+            }
         }
+
+        if let missingPacks { throw TranslationError.languagePackNotInstalled(missingPacks) }
+        throw aiError ?? TranslationError.allEnginesFailed
     }
 
     func cancelTranslation() {
@@ -220,13 +251,10 @@ final class TranslationManager {
     }
 }
 
-/// Race a translation attempt against a sleep: whichever finishes first wins.
-/// On timeout the group cancels the in-flight attempt so URLSession / the
-/// underlying continuation get a chance to unwind. Engines with no cooperative
-/// cancellation (Apple's `TranslationSession`) will still finish their work in
-/// the background, but the caller has already moved on to the next engine.
+/// Cancel the in-flight URLSession request or Apple adapter's continuation on
+/// timeout. The group waits for that cancellation before advancing the chain.
 private func withEngineTimeout<T: Sendable>(
-    seconds: Int,
+    _ timeout: Duration,
     operation: @escaping @Sendable () async throws -> T
 ) async throws -> T {
     try await withThrowingTaskGroup(of: T.self) { group in
@@ -234,7 +262,7 @@ private func withEngineTimeout<T: Sendable>(
             try await operation()
         }
         group.addTask {
-            try await Task.sleep(for: .seconds(seconds))
+            try await Task.sleep(for: timeout)
             throw EngineError.timedOut
         }
         defer { group.cancelAll() }

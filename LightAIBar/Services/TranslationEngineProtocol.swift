@@ -3,6 +3,7 @@ import Foundation
 enum TranslationEngineType: String, CaseIterable, Codable, Sendable, Identifiable {
     case apple
     case google
+    case ai
 
     var id: String { rawValue }
 
@@ -10,6 +11,7 @@ enum TranslationEngineType: String, CaseIterable, Codable, Sendable, Identifiabl
         switch self {
         case .apple: "Apple"
         case .google: "Google"
+        case .ai: "AI"
         }
     }
 
@@ -17,6 +19,7 @@ enum TranslationEngineType: String, CaseIterable, Codable, Sendable, Identifiabl
         switch self {
         case .apple: "apple.logo"
         case .google: "g.circle.fill"
+        case .ai: "sparkles"
         }
     }
 }

@@ -62,6 +62,9 @@
 		86BBCEE62AF71ACF2CF309EC /* ChatSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60435F4447AB7896C56D9581 /* ChatSessionTests.swift */; };
 		86A27CF48E174D444F1482FC /* AIChatService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287283BA99A1AF0EEE4836FC /* AIChatService.swift */; };
 		1DCD3815CDED19FD9F86F1AC /* AIChatViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2418DE271179CB60BCF4535A /* AIChatViewController.swift */; };
+		A17A11000000000000000001 /* AITranslationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17A11000000000000000002 /* AITranslationEngine.swift */; };
+		A17A11000000000000000003 /* AITranslationSettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17A11000000000000000004 /* AITranslationSettingsViewController.swift */; };
+		A17A11000000000000000005 /* AITranslationEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17A11000000000000000006 /* AITranslationEngineTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -133,6 +136,9 @@
 		60435F4447AB7896C56D9581 /* ChatSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSessionTests.swift; sourceTree = "<group>"; };
 		287283BA99A1AF0EEE4836FC /* AIChatService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatService.swift; sourceTree = "<group>"; };
 		2418DE271179CB60BCF4535A /* AIChatViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatViewController.swift; sourceTree = "<group>"; };
+		A17A11000000000000000002 /* AITranslationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AITranslationEngine.swift; sourceTree = "<group>"; };
+		A17A11000000000000000004 /* AITranslationSettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AITranslationSettingsViewController.swift; sourceTree = "<group>"; };
+		A17A11000000000000000006 /* AITranslationEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AITranslationEngineTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -181,6 +187,7 @@
 				B478122BEC16AEA5AE352BF2 /* ChatAttachmentProcessor.swift */,
 				CB69F24A2A147F8FED15B325 /* AISettings.swift */,
 				287283BA99A1AF0EEE4836FC /* AIChatService.swift */,
+				A17A11000000000000000002 /* AITranslationEngine.swift */,
 				CA71C0A10000000000000004 /* ChatConversationStore.swift */,
 				92375AEE639DC4A151AF8B1C /* AppleTranslationEngine.swift */,
 				9B5CA0041A2B3C4D5E6F7A04 /* AppleTranslationHost.swift */,
@@ -226,6 +233,7 @@
 				E1D86B2E5763C38294E218E3 /* ChatMarkdownRenderer.swift */,
 				52F5D8CD0DA0BD5AF89FB156 /* ChatInputTextView.swift */,
 				2220C18DBE5329E47BE07601 /* AISettingsViewController.swift */,
+				A17A11000000000000000004 /* AITranslationSettingsViewController.swift */,
 				2418DE271179CB60BCF4535A /* AIChatViewController.swift */,
 				7093686D2D85FC4B0B9835B8 /* MainContentViewController.swift */,
 				EB8355911F9853DA35945A50 /* HistoryViewController.swift */,
@@ -269,6 +277,7 @@
 				60435F4447AB7896C56D9581 /* ChatSessionTests.swift */,
 				CA71C0A10000000000000006 /* ChatConversationTests.swift */,
 				4BC108A4D12416F9EBECE6CC /* AIChatServiceTests.swift */,
+				A17A11000000000000000006 /* AITranslationEngineTests.swift */,
 				F4DB075E7D39407184808A1C /* GoogleTranslationEngineTests.swift */,
 			);
 			path = LightAIBarTests;
@@ -389,6 +398,7 @@
 				86BBCEE62AF71ACF2CF309EC /* ChatSessionTests.swift in Sources */,
 				CA71C0A10000000000000005 /* ChatConversationTests.swift in Sources */,
 				035D19A984477D6AFA36BE4C /* AIChatServiceTests.swift in Sources */,
+				A17A11000000000000000005 /* AITranslationEngineTests.swift in Sources */,
 				5370375E6CC943DAB194D969 /* GoogleTranslationEngineTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -407,6 +417,8 @@
 				1DCD3815CDED19FD9F86F1AC /* AIChatViewController.swift in Sources */,
 				E08ECE5684B0575360D69BD4 /* AISettings.swift in Sources */,
 				86A27CF48E174D444F1482FC /* AIChatService.swift in Sources */,
+				A17A11000000000000000001 /* AITranslationEngine.swift in Sources */,
+				A17A11000000000000000003 /* AITranslationSettingsViewController.swift in Sources */,
 				CA71C0A10000000000000003 /* ChatConversationStore.swift in Sources */,
 				F7FD42AB8D5ECFA68AFCE322 /* AppDelegate.swift in Sources */,
 				E7B12DDA91E97DA6063B5308 /* AppSettings.swift in Sources */,

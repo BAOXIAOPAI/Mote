@@ -39,6 +39,7 @@ final class TranslationViewController: NSViewController {
     private var errorLabel: NSTextField!
     private var errorContainer: NSView!
     private var progressIndicator: NSProgressIndicator!
+    private var progressControls: NSStackView!
     private var langPackHintView: NSView!
     private var langPackHintLabel: NSTextField!
 
@@ -252,7 +253,13 @@ final class TranslationViewController: NSViewController {
         progressIndicator.style = .spinning
         progressIndicator.controlSize = .small
         progressIndicator.isIndeterminate = true
-        progressIndicator.translatesAutoresizingMaskIntoConstraints = false
+        let stopButton = NSButton(title: String(localized: "Stop"), target: self, action: #selector(stopTranslation))
+        stopButton.bezelStyle = .rounded
+        stopButton.controlSize = .small
+        stopButton.setAccessibilityLabel(String(localized: "Stop Translation"))
+        progressControls = NSStackView(views: [progressIndicator, stopButton])
+        progressControls.alignment = .centerY
+        progressControls.translatesAutoresizingMaskIntoConstraints = false
 
         errorLabel = NSTextField(labelWithString: "")
         errorLabel.font = .preferredFont(forTextStyle: .body)
@@ -394,10 +401,8 @@ final class TranslationViewController: NSViewController {
                 self.outputCopyButton.isEnabled = !translating && !self.appState.outputText.isEmpty
                 self.outputSpeakButton.isEnabled = !translating && !self.appState.outputText.isEmpty
                 if translating {
-                    self.progressIndicator.startAnimation(nil)
                     self.updateOutputVisibility(isTranslatingOverride: true)
                 } else {
-                    self.progressIndicator.stopAnimation(nil)
                     self.revealOutput()
                 }
             }
@@ -441,34 +446,33 @@ final class TranslationViewController: NSViewController {
             }
             .store(in: &cancellables)
 
-        // Either a reorder or a checkbox flip can change what the chain will
-        // actually run — `activeEngines` covers both. Merge the two publishers
-        // so the indicator / re-translate logic fires once per change.
-        Publishers.Merge(
-            settings.$engineList.map { _ in () },
-            settings.$enabledEngines.map { _ in () }
-        )
-        .dropFirst()
-        .sink { [weak self] _ in
-            guard let self else { return }
-            // Snap the engine tag to the new active head — SPEC §6.2 calls
-            // the first checked engine the "current active engine", so the
-            // indicator must follow a reorder immediately, even when the
-            // previous head is still enabled. The actual winning engine will
-            // overwrite this in the `$currentEngineType` sink once the chain
-            // completes; removeDuplicates filters no-op reassignments.
-            if let first = self.settings.activeEngines.first {
-                self.appState.currentEngineType = first
+        Publishers.CombineLatest(settings.$engineList, settings.$enabledEngines)
+            .map { order, enabled in order.filter { enabled.contains($0) } }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] active in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.appState.isReplayingContent, self.settings.activeEngines == active else { return }
+                    // Changing settings is not a request to send an existing
+                    // draft or restored history entry to an AI provider.
+                    if active.contains(.ai), !self.appState.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        if self.appState.isTranslating { self.stopTranslation() }
+                        return
+                    }
+                    if let first = active.first { self.appState.currentEngineType = first }
+                    self.manager.translateWithDebounce(appState: self.appState)
+                }
             }
-            self.scheduleTranslation()
-        }
-        .store(in: &cancellables)
+            .store(in: &cancellables)
 
         settings.$engineTimeoutSeconds
             .removeDuplicates()
             .dropFirst()
             .sink { [weak self] _ in
-                self?.scheduleTranslation()
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.settings.isEnabled(.ai), !self.appState.isReplayingContent else { return }
+                    self.manager.translateWithDebounce(appState: self.appState)
+                }
             }
             .store(in: &cancellables)
     }
@@ -498,6 +502,13 @@ final class TranslationViewController: NSViewController {
         appState.clearContent()
         appState.isTranslating = false
         view.window?.makeFirstResponder(inputTextView.textView)
+    }
+
+    @objc private func stopTranslation() {
+        manager.cancelTranslation()
+        appState.outputText = ""
+        appState.error = nil
+        appState.isTranslating = false
     }
 
     /// Give the input text view first-responder status and park the caret at
@@ -552,13 +563,13 @@ final class TranslationViewController: NSViewController {
             restingBody = outputTextView
         }
 
-        for sub in outputBodySlot.subviews where sub !== restingBody && sub !== progressIndicator {
+        for sub in outputBodySlot.subviews where sub !== restingBody && sub !== progressControls {
             sub.removeFromSuperview()
         }
 
         if restingBody.superview !== outputBodySlot {
             restingBody.translatesAutoresizingMaskIntoConstraints = false
-            outputBodySlot.addSubview(restingBody)
+            outputBodySlot.addSubview(restingBody, positioned: .below, relativeTo: nil)
             NSLayoutConstraint.activate([
                 restingBody.topAnchor.constraint(equalTo: outputBodySlot.topAnchor),
                 restingBody.bottomAnchor.constraint(equalTo: outputBodySlot.bottomAnchor),
@@ -568,19 +579,18 @@ final class TranslationViewController: NSViewController {
         }
 
         if isTranslating {
-            progressIndicator.startAnimation(nil)
-            if progressIndicator.superview !== outputBodySlot {
-                progressIndicator.translatesAutoresizingMaskIntoConstraints = false
-                outputBodySlot.addSubview(progressIndicator)
+            if progressControls.superview !== outputBodySlot {
+                outputBodySlot.addSubview(progressControls, positioned: .above, relativeTo: restingBody)
                 NSLayoutConstraint.activate([
-                    progressIndicator.centerXAnchor.constraint(equalTo: outputBodySlot.centerXAnchor),
-                    progressIndicator.centerYAnchor.constraint(equalTo: outputBodySlot.centerYAnchor),
+                    progressControls.centerXAnchor.constraint(equalTo: outputBodySlot.centerXAnchor),
+                    progressControls.centerYAnchor.constraint(equalTo: outputBodySlot.centerYAnchor),
                 ])
             }
+            progressIndicator.startAnimation(nil)
             restingBody.alphaValue = 0
         } else {
             progressIndicator.stopAnimation(nil)
-            progressIndicator.removeFromSuperview()
+            progressControls.removeFromSuperview()
             restingBody.alphaValue = 1
         }
 
@@ -645,12 +655,9 @@ final class TranslationViewController: NSViewController {
         settings.sourceLanguage = oldTarget
         settings.targetLanguage = resolvedSource
 
-        // Mid-translation the output box only holds a stale (or empty) result,
-        // so there's nothing to promote to input. Keep the original source text
-        // and just re-translate it in the reversed direction. The input is
-        // unchanged, so this stays within the same history session (SPEC §历史:
-        // switching language updates the record in place) — don't end it here.
-        if appState.isTranslating {
+        // Without a current result (including after Stop), only reverse the
+        // languages. Do not replace the source with stale or empty output.
+        if appState.isTranslating || appState.outputText.isEmpty {
             manager.translateWithDebounce(appState: appState)
             return
         }

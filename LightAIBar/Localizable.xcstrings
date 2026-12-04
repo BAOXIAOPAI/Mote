@@ -1332,11 +1332,106 @@
       }
     }
   },
-  "Use an OpenAI-compatible Chat Completions service. Chat uses the selected profile. Translate keeps its existing engines." : {
+  "Use an OpenAI-compatible Chat Completions service. Quick Chat uses the active profile. AI Translation can follow it or use a different profile." : {
     "localizations" : {
-      "zh-Hans" : {
-        "stringUnit" : { "state" : "translated", "value" : "使用兼容 OpenAI Chat Completions 的服务。快问使用当前配置，翻译继续使用原有引擎。" }
-      }
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Use an OpenAI-compatible Chat Completions service. Quick Chat uses the active profile. AI Translation can follow it or use a different profile." } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "使用兼容 OpenAI Chat Completions 的服务。快问使用当前配置；AI 翻译可以跟随快问，也可以指定其他配置。" } }
+    }
+  },
+  "AI Translation" : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "AI Translation" } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "AI 翻译" } }
+    }
+  },
+  "Configure AI Translation" : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Configure AI Translation" } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "配置 AI 翻译" } }
+    }
+  },
+  "Translation model" : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Translation model" } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "翻译模型" } }
+    }
+  },
+  "Follow the current Quick Chat model" : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Follow the current Quick Chat model" } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "跟随当前快问模型" } }
+    }
+  },
+  "Selected profile is unavailable" : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Selected profile is unavailable" } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "所选配置已不可用" } }
+    }
+  },
+  "Apple / Google timeout" : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Apple / Google timeout" } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "Apple / Google 超时" } }
+    }
+  },
+  "Uses the selected profile’s timeout from AI settings, not the Apple / Google timeout." : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Uses the selected profile’s timeout from AI settings, not the Apple / Google timeout." } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "AI 翻译使用所选 AI 配置中的超时，不受 Apple / Google 超时设置影响。" } }
+    }
+  },
+  "Translation prompt template" : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Translation prompt template" } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "翻译 Prompt 模板" } }
+    }
+  },
+  "Use {{sourceLang}} for the source language, {{targetLang}} for the target language, and {{text}} once for the source text." : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Use {{sourceLang}} for the source language, {{targetLang}} for the target language, and {{text}} once for the source text." } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "{{sourceLang}} 代表源语言，{{targetLang}} 代表目标语言。请使用一次 {{text}} 代表原文。" } }
+    }
+  },
+  "Enter translation instructions and include {{text}} exactly once." : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Enter translation instructions and include {{text}} exactly once." } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请输入翻译指令，并且恰好包含一次 {{text}}。" } }
+    }
+  },
+  "Restore Default" : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Restore Default" } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "恢复默认" } }
+    }
+  },
+  "Stop Translation" : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Stop Translation" } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "停止翻译" } }
+    }
+  },
+  "Sends source text to: %@" : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Sends source text to: %@" } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "原文将发送至：%@" } }
+    }
+  },
+  "No AI translation service is configured for this selection." : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "No AI translation service is configured for this selection." } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "当前选项没有可用的 AI 翻译服务地址。" } }
+    }
+  },
+  "The AI translation profile changed while translating. Start a new translation to use it." : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "The AI translation profile changed while translating. Start a new translation to use it." } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "AI 翻译配置在翻译期间已变更。请重新发起翻译以使用新配置。" } }
+    }
+  },
+  "The selected AI translation profile no longer exists. Choose another profile in AI Translation settings." : {
+    "localizations" : {
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "The selected AI translation profile no longer exists. Choose another profile in AI Translation settings." } },
+      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "所选的 AI 翻译配置已不存在。请在 AI 翻译设置中选择其他配置。" } }
     }
   },
   "API base URL or complete Chat Completions URL" : {

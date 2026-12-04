@@ -55,7 +55,7 @@ final class SettingsViewController: NSViewController {
 
         let launchRow = labeledRow(title: String(localized: "Launch at Login"), control: launchToggle)
         let shortcutRow = labeledRow(title: String(localized: "Toggle Panel"), control: recorderPill)
-        let timeoutRow = labeledRow(title: String(localized: "Request timeout"), control: makeTimeoutControl())
+        let timeoutRow = labeledRow(title: String(localized: "Apple / Google timeout"), control: makeTimeoutControl())
         let aiButton = NSButton(title: String(localized: "Configure…"), target: self, action: #selector(openAISettings))
         aiButton.bezelStyle = .rounded
         aiButton.controlSize = .small

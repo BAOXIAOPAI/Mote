@@ -499,7 +499,7 @@ struct AIChatServiceTests {
         try await waitForProtocol { ChatEndpointURLProtocol.stoppedCount > 0 }
     }
 
-    private func waitForProtocol(_ predicate: @Sendable () -> Bool) async throws {
+    func waitForProtocol(_ predicate: @Sendable () -> Bool) async throws {
         for _ in 0..<200 {
             if predicate() { return }
             try await Task.sleep(for: .milliseconds(5))
@@ -518,7 +518,7 @@ struct AIChatServiceTests {
         return events
     }
 
-    private func makeChatService() -> AIChatService {
+    func makeChatService() -> AIChatService {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ChatEndpointURLProtocol.self]
         return AIChatService(session: URLSession(configuration: config))
@@ -624,7 +624,7 @@ struct AIChatServiceTests {
     }
 }
 
-private final class ChatEndpointURLProtocol: URLProtocol, @unchecked Sendable {
+final class ChatEndpointURLProtocol: URLProtocol, @unchecked Sendable {
     private struct Stub: Sendable {
         var status = 200
         var contentType: String? = "application/json"
