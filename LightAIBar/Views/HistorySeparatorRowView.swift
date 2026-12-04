@@ -3,11 +3,13 @@ import AppKit
 /// Inset hover/selection surfaces keep the card's rounded edges visible.
 /// Preserve label colors rather than switching selected content to white.
 final class HistorySeparatorRowView: NSTableRowView {
-    private var hoverTrackingArea: NSTrackingArea?
     private var isHovered = false {
         didSet {
             if oldValue != isHovered { needsDisplay = true }
         }
+    }
+    private lazy var pointerHover = PointerHover(in: self) { [weak self] point in
+        self?.isHovered = point != nil
     }
 
     /// NSTableRowView uses a flipped coordinate system, so `y:0` is the visual
@@ -21,30 +23,19 @@ final class HistorySeparatorRowView: NSTableRowView {
         set { _ = newValue }
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        hoverTrackingArea = area
-        isHovered = window.map {
-            visibleRect.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil))
-        } ?? false
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { pointerHover.refresh() }
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        isHovered = true
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        pointerHover.reset()
+        super.viewWillMove(toWindow: newWindow)
     }
 
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        isHovered = false
+    override func viewDidHide() {
+        super.viewDidHide()
+        pointerHover.reset()
     }
 
     override func viewDidChangeEffectiveAppearance() {

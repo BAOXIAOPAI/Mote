@@ -3,8 +3,13 @@ import AppKit
 /// Keep the native pop-up cell (menu tracking, keyboard search and VoiceOver),
 /// but seat it in the same capsule as the other toolbar controls.
 class CapsulePopUpButton: NSPopUpButton {
-    private var hovered = false
+    private var hovered = false {
+        didSet { if oldValue != hovered { refreshChrome() } }
+    }
     private var pressed = false
+    private lazy var pointerHover = PointerHover(in: self) { [weak self] point in
+        self?.hovered = point != nil
+    }
 
     override init(frame: NSRect, pullsDown flag: Bool) {
         super.init(frame: frame, pullsDown: flag)
@@ -13,7 +18,7 @@ class CapsulePopUpButton: NSPopUpButton {
         controlSize = .small
         font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
         (cell as? NSPopUpButtonCell)?.lineBreakMode = .byTruncatingTail
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited], owner: self))
+        _ = pointerHover
     }
 
     @available(*, unavailable)
@@ -23,12 +28,33 @@ class CapsulePopUpButton: NSPopUpButton {
         NSSize(width: super.intrinsicContentSize.width + 12, height: 26)
     }
     override var alignmentRectInsets: NSEdgeInsets { .init() }
-    override func mouseEntered(with event: NSEvent) { hovered = true; refreshChrome() }
-    override func mouseExited(with event: NSEvent) { hovered = false; refreshChrome() }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        pointerHover.reset()
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        pointerHover.reset()
+    }
+
     override func mouseDown(with event: NSEvent) {
-        pressed = true; refreshChrome()
-        defer { pressed = false; refreshChrome() }
+        pointerHover.reset()
+        pressed = true
+        refreshChrome()
+        defer {
+            pressed = false
+            pointerHover.refresh()
+            refreshChrome()
+        }
         super.mouseDown(with: event)
+    }
+
+    override var isEnabled: Bool {
+        didSet {
+            if !isEnabled { pointerHover.reset() }
+            refreshChrome()
+        }
     }
     override func layout() { super.layout(); refreshChrome() }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refreshChrome() }

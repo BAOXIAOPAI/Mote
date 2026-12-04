@@ -4,27 +4,54 @@ import AppKit
 class IconPillButton: NSButton {
     var prominent = false { didSet { refreshChrome() } }
     var idleFill = false { didSet { refreshChrome() } }
-    private var hovered = false
+    var isActive = false { didSet { refreshChrome() } }
+    private var hovered = false {
+        didSet { if oldValue != hovered { refreshChrome() } }
+    }
     private var pressed = false
+    private lazy var pointerHover = PointerHover(in: self) { [weak self] point in
+        self?.hovered = point != nil
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         isBordered = false
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited], owner: self))
+        setButtonType(.momentaryPushIn)
+        (cell as? NSButtonCell)?.highlightsBy = []
+        _ = pointerHover
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override func mouseEntered(with event: NSEvent) { hovered = true; refreshChrome() }
-    override func mouseExited(with event: NSEvent) { hovered = false; refreshChrome() }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        pointerHover.reset()
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        pointerHover.reset()
+    }
+
     override func mouseDown(with event: NSEvent) {
-        pressed = true; refreshChrome()
-        defer { pressed = false; refreshChrome() }
+        pressed = true
+        refreshChrome()
+        defer {
+            pressed = false
+            pointerHover.refresh()
+            refreshChrome()
+        }
         super.mouseDown(with: event)
     }
-    override var isEnabled: Bool { didSet { refreshChrome() } }
+
+    override var isEnabled: Bool {
+        didSet {
+            if !isEnabled { pointerHover.reset() }
+            refreshChrome()
+        }
+    }
     override func layout() { super.layout(); refreshChrome() }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refreshChrome() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); refreshChrome() }
@@ -34,8 +61,9 @@ class IconPillButton: NSButton {
         layer.cornerCurve = .continuous
         layer.cornerRadius = min(bounds.width, bounds.height) / 2
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let opacity: CGFloat = !isEnabled ? (prominent || idleFill ? 0.045 : 0)
-                                   : pressed ? 0.19 : hovered ? 0.12 : idleFill || state == .on ? 0.065 : 0
+            let hasRestingFill = idleFill || isActive
+            let opacity: CGFloat = !isEnabled ? (prominent || hasRestingFill ? 0.045 : 0)
+                                   : pressed ? 0.19 : hovered ? 0.12 : hasRestingFill ? 0.065 : 0
             layer.backgroundColor = prominent && isEnabled
                 ? NSColor.controlAccentColor.withAlphaComponent(pressed ? 0.75 : hovered ? 0.9 : 1).cgColor
                 : NSColor(white: isDarkAppearance ? 1 : 0, alpha: opacity).cgColor

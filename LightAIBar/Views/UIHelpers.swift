@@ -23,6 +23,66 @@ extension NSColor {
     }
 }
 
+/// Tracking areas give immediate feedback. While hovered, recheck the live pointer
+/// in case AppKit drops an exit during a drag, a layout change or window tracking.
+@MainActor
+final class PointerHover: NSObject {
+    private weak var view: NSView?
+    private let update: (NSPoint?) -> Void
+    private var timer: Timer?
+
+    init(in view: NSView, update: @escaping (NSPoint?) -> Void) {
+        self.view = view
+        self.update = update
+        super.init()
+        view.addTrackingArea(NSTrackingArea(rect: .zero, options: [
+            .activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved,
+        ], owner: self))
+    }
+
+    @objc func mouseEntered(with event: NSEvent) { refresh() }
+    @objc func mouseMoved(with event: NSEvent) { refresh() }
+    @objc func mouseExited(with event: NSEvent) { reset() }
+
+    func refresh() {
+        guard let view, let window = view.window, window.isKeyWindow, window.isVisible,
+              !view.isHiddenOrHasHiddenAncestor, (view as? NSControl)?.isEnabled != false else {
+            reset()
+            return
+        }
+        let point = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        guard view.visibleRect.contains(point) else {
+            reset()
+            return
+        }
+        if timer == nil {
+            let notifications = NotificationCenter.default
+            notifications.addObserver(self, selector: #selector(windowStoppedTracking(_:)), name: NSWindow.didResignKeyNotification, object: window)
+            notifications.addObserver(self, selector: #selector(windowStoppedTracking(_:)), name: NSWindow.willCloseNotification, object: window)
+            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                MainActor.assumeIsolated { self.refresh() }
+            }
+            self.timer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        update(point)
+    }
+
+    @objc private func windowStoppedTracking(_ notification: Notification) { reset() }
+
+    func reset() {
+        guard let timer else { return }
+        timer.invalidate()
+        self.timer = nil
+        NotificationCenter.default.removeObserver(self)
+        update(nil)
+    }
+}
+
 extension NSButton {
     func playPressBounce() {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
