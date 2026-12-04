@@ -5,7 +5,7 @@ final class TranslationViewController: NSViewController {
     private var cancellables: Set<AnyCancellable> = []
     private var appleHost: AppleTranslationHost?
 
-    private let minTextHeight: CGFloat = 28
+    private let minTextHeight: CGFloat = 44
     private let maxTextHeight: CGFloat = 150  // ~8 lines of .body (17pt line × 8 + 12pt container inset)
     private let outputRevealDuration: CFTimeInterval = 0.18
 
@@ -78,21 +78,22 @@ final class TranslationViewController: NSViewController {
         view.addSubview(stack)
 
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            inputSection.widthAnchor.constraint(equalTo: view.widthAnchor),
-            outputSection.widthAnchor.constraint(equalTo: view.widthAnchor),
-            swap.widthAnchor.constraint(equalTo: view.widthAnchor),
+            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
+            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            inputSection.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            outputSection.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            swap.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
     }
 
     private func makeInputSection() -> NSView {
-        let container = NSView()
+        let container = SurfaceCardView(radius: 16)
         container.translatesAutoresizingMaskIntoConstraints = false
 
         inputPicker = LanguagePopUpButton(languages: SupportedLanguage.sourceLanguages)
+        inputPicker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         inputPicker.onSelect = { [weak self] lang in
             guard let self else { return }
             guard self.appState.sourceLanguage != lang else { return }
@@ -115,21 +116,16 @@ final class TranslationViewController: NSViewController {
         inputPinButton = makeIconButton("pin.slash") { [weak self] in
             self?.togglePin()
         }
-        // Lock the footprint so swapping pin.slash↔pin.fill (different symbol widths)
-        // doesn't shift neighbouring items in the header stack.
-        NSLayoutConstraint.activate([
-            inputPinButton.widthAnchor.constraint(equalToConstant: 18),
-            inputPinButton.heightAnchor.constraint(equalToConstant: 18),
-        ])
         updatePinButton(pinned: appState.isPanelPinned)
 
         let spacer = NSView()
-        let header = NSStackView(views: [inputPicker, inputPinButton, inputClearButton, spacer, inputCopyButton, inputSpeakButton])
+        let header = NSStackView(views: [inputPicker, spacer, inputPinButton, inputClearButton, inputCopyButton, inputSpeakButton])
         header.orientation = .horizontal
         header.alignment = .centerY
-        header.spacing = 8
+        header.spacing = 6
         header.translatesAutoresizingMaskIntoConstraints = false
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         inputTextView = GrowingTextView()
         inputTextView.translatesAutoresizingMaskIntoConstraints = false
@@ -151,11 +147,12 @@ final class TranslationViewController: NSViewController {
         inputHeightConstraint = inputTextView.heightAnchor.constraint(equalToConstant: minTextHeight)
 
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: container.topAnchor, constant: 6),
+            header.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
             header.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
             header.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
+            header.heightAnchor.constraint(greaterThanOrEqualToConstant: 28),
 
-            inputTextView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
+            inputTextView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
             inputTextView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
             inputTextView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -4),
             inputTextView.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -10),
@@ -168,46 +165,27 @@ final class TranslationViewController: NSViewController {
         let container = NSView()
         container.translatesAutoresizingMaskIntoConstraints = false
 
-        let leftLine = NSBox()
-        leftLine.boxType = .separator
-        leftLine.translatesAutoresizingMaskIntoConstraints = false
-
-        let rightLine = NSBox()
-        rightLine.boxType = .separator
-        rightLine.translatesAutoresizingMaskIntoConstraints = false
-
         swapButton = makeIconButton("arrow.up.arrow.down") { [weak self] in
             self?.swapLanguages()
         }
         swapButton.toolTip = String(localized: "Swap languages")
 
-        container.addSubview(leftLine)
         container.addSubview(swapButton)
-        container.addSubview(rightLine)
 
         NSLayoutConstraint.activate([
-            container.heightAnchor.constraint(equalToConstant: 20),
+            container.heightAnchor.constraint(equalToConstant: 34),
             swapButton.centerXAnchor.constraint(equalTo: container.centerXAnchor),
             swapButton.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-
-            leftLine.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            leftLine.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            leftLine.trailingAnchor.constraint(equalTo: swapButton.leadingAnchor, constant: -8),
-            leftLine.heightAnchor.constraint(equalToConstant: 1),
-
-            rightLine.leadingAnchor.constraint(equalTo: swapButton.trailingAnchor, constant: 8),
-            rightLine.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            rightLine.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            rightLine.heightAnchor.constraint(equalToConstant: 1),
         ])
         return container
     }
 
     private func makeOutputSection() -> NSView {
-        let container = NSView()
+        let container = SurfaceCardView(radius: 16)
         container.translatesAutoresizingMaskIntoConstraints = false
 
         outputPicker = LanguagePopUpButton(languages: SupportedLanguage.targetLanguages)
+        outputPicker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         outputPicker.onSelect = { [weak self] lang in
             guard let self else { return }
             guard self.appState.targetLanguage != lang else { return }
@@ -225,10 +203,15 @@ final class TranslationViewController: NSViewController {
             self?.speakOutputText()
         }
 
-        let header = NSStackView(views: [outputPicker, NSView(), engineTag, outputCopyButton, outputSpeakButton])
+        // Keep engine metadata off the language/action row so long localized
+        // language names still have room at the compact panel width.
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let header = NSStackView(views: [outputPicker, spacer, outputCopyButton, outputSpeakButton])
         header.orientation = .horizontal
         header.alignment = .centerY
-        header.spacing = 8
+        header.spacing = 6
         header.translatesAutoresizingMaskIntoConstraints = false
 
         outputTextView = GrowingTextView()
@@ -253,12 +236,20 @@ final class TranslationViewController: NSViewController {
         progressIndicator.style = .spinning
         progressIndicator.controlSize = .small
         progressIndicator.isIndeterminate = true
-        let stopButton = NSButton(title: String(localized: "Stop"), target: self, action: #selector(stopTranslation))
-        stopButton.bezelStyle = .rounded
+        let stopButton = IconPillButton()
+        stopButton.title = String(localized: "Stop")
+        stopButton.target = self
+        stopButton.action = #selector(stopTranslation)
+        stopButton.idleFill = true
+        stopButton.translatesAutoresizingMaskIntoConstraints = false
+        stopButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 62).isActive = true
+        stopButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
         stopButton.controlSize = .small
         stopButton.setAccessibilityLabel(String(localized: "Stop Translation"))
         progressControls = NSStackView(views: [progressIndicator, stopButton])
+        progressControls.orientation = .horizontal
         progressControls.alignment = .centerY
+        progressControls.spacing = 8
         progressControls.translatesAutoresizingMaskIntoConstraints = false
 
         errorLabel = NSTextField(labelWithString: "")
@@ -292,16 +283,21 @@ final class TranslationViewController: NSViewController {
 
         container.addSubview(header)
         container.addSubview(outputBodySlot)
+        container.addSubview(engineTag)
 
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: container.topAnchor, constant: 6),
+            header.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
             header.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
             header.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
+            header.heightAnchor.constraint(greaterThanOrEqualToConstant: 28),
 
-            outputBodySlot.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
+            outputBodySlot.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
             outputBodySlot.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
             outputBodySlot.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -4),
-            outputBodySlot.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -10),
+            engineTag.topAnchor.constraint(equalTo: outputBodySlot.bottomAnchor, constant: 6),
+            engineTag.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
+            engineTag.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -12),
+            engineTag.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
         ])
         return container
     }
@@ -310,6 +306,9 @@ final class TranslationViewController: NSViewController {
         let text = NSTextField(labelWithString: String(localized: "Language pack not installed."))
         text.font = .preferredFont(forTextStyle: .body)
         text.textColor = .secondaryLabelColor
+        text.lineBreakMode = .byWordWrapping
+        text.maximumNumberOfLines = 0
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         text.translatesAutoresizingMaskIntoConstraints = false
         langPackHintLabel = text
 
@@ -319,13 +318,12 @@ final class TranslationViewController: NSViewController {
         button.contentTintColor = .linkColor
         button.translatesAutoresizingMaskIntoConstraints = false
 
-        // Keep the hint on a single line so the slot height matches a one-line
-        // output and swapping between error and normal states doesn't pop the
-        // popover vertically.
+        // A separate action line allows long localized errors to wrap inside
+        // the card rather than forcing the compact panel wider.
         let stack = NSStackView(views: [text, button])
-        stack.orientation = .horizontal
-        stack.alignment = .firstBaseline
-        stack.spacing = 6
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         // Mirror the text view's visual inset (textContainerInset 8 + line
@@ -337,7 +335,9 @@ final class TranslationViewController: NSViewController {
         wrapper.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 12),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: wrapper.trailingAnchor, constant: -12),
+            stack.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -12),
+            text.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            button.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
             stack.topAnchor.constraint(equalTo: wrapper.topAnchor, constant: 6),
             stack.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor, constant: -6),
         ])
@@ -351,9 +351,13 @@ final class TranslationViewController: NSViewController {
         button.isBordered = false
         button.bezelStyle = .regularSquare
         button.imagePosition = .imageOnly
-        button.contentTintColor = .labelColor
+        button.contentTintColor = .secondaryLabelColor
         button.symbolConfiguration = .init(pointSize: 13, weight: .regular)
         button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: 28),
+            button.heightAnchor.constraint(equalToConstant: 28),
+        ])
         return button
     }
 
@@ -536,6 +540,8 @@ final class TranslationViewController: NSViewController {
         inputPinButton.toolTip = pinned
             ? String(localized: "Unpin panel (allow auto-close)")
             : String(localized: "Pin panel (keep open until manually closed)")
+        inputPinButton.contentTintColor = pinned ? .controlAccentColor : .secondaryLabelColor
+        inputPinButton.setAccessibilityLabel(inputPinButton.toolTip)
     }
 
     private func updateOutputVisibility(isTranslatingOverride: Bool? = nil) {

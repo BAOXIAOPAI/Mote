@@ -3,6 +3,35 @@ import AppKit
 /// Keep ordinary text/IME handling native, intercepting only image and file input.
 final class ChatInputTextView: NSTextView {
     var onAttachmentPaste: ((NSPasteboard) -> Bool)?
+    var placeholder = "" {
+        didSet { needsDisplay = true }
+    }
+
+    override var string: String {
+        didSet { needsDisplay = true }
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty, !hasMarkedText(), !placeholder.isEmpty else { return }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        let padding = textContainer?.lineFragmentPadding ?? 0
+        let origin = textContainerOrigin
+        let rect = NSRect(x: origin.x + padding, y: origin.y,
+                          width: max(0, bounds.width - 2 * (origin.x + padding)),
+                          height: max(0, bounds.height - origin.y))
+        (placeholder as NSString).draw(in: rect, withAttributes: [
+            .font: font ?? NSFont.systemFont(ofSize: 13),
+            .foregroundColor: NSColor.placeholderTextColor,
+            .paragraphStyle: paragraph,
+        ])
+    }
 
     static let attachmentTypes: [NSPasteboard.PasteboardType] = [
         .fileURL, .png, .tiff, .init("public.jpeg"), .init("public.heic"),
@@ -58,10 +87,12 @@ final class ChatAttachmentStrip: NSScrollView {
         super.init(frame: .zero)
         drawsBackground = false
         hasHorizontalScroller = true
+        hasVerticalScroller = false
+        scrollerStyle = .overlay
         autohidesScrollers = true
         items.orientation = .horizontal
         items.alignment = .centerY
-        items.spacing = 6
+        items.spacing = 8
         items.translatesAutoresizingMaskIntoConstraints = false
         documentView = items
         items.heightAnchor.constraint(equalTo: contentView.heightAnchor).isActive = true
@@ -90,8 +121,8 @@ final class ChatAttachmentStrip: NSScrollView {
             preview.imageScaling = .scaleProportionallyUpOrDown
             preview.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                preview.widthAnchor.constraint(equalToConstant: attachment.type == .image ? 48 : 20),
-                preview.heightAnchor.constraint(equalToConstant: 44),
+                preview.widthAnchor.constraint(equalToConstant: attachment.type == .image ? 44 : 20),
+                preview.heightAnchor.constraint(equalToConstant: 40),
             ])
             preview.setAccessibilityLabel(attachment.fileName)
             let name = NSTextField(labelWithString: attachment.fileName)
@@ -99,6 +130,7 @@ final class ChatAttachmentStrip: NSScrollView {
             name.lineBreakMode = .byTruncatingMiddle
             name.maximumNumberOfLines = 1
             name.widthAnchor.constraint(lessThanOrEqualToConstant: 100).isActive = true
+            name.toolTip = attachment.fileName
             let size = NSTextField(labelWithString: attachment.byteCount.map {
                 ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file)
             } ?? "")
@@ -113,14 +145,27 @@ final class ChatAttachmentStrip: NSScrollView {
             }
             remove.isBordered = false
             remove.isEnabled = enabled
+            remove.symbolConfiguration = .init(pointSize: 11, weight: .medium)
+            remove.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                remove.widthAnchor.constraint(equalToConstant: 22),
+                remove.heightAnchor.constraint(equalToConstant: 24),
+            ])
             remove.toolTip = String(format: String(localized: "Remove attachment: %@"), attachment.fileName)
             remove.setAccessibilityLabel(remove.toolTip)
-            let capsule = NSStackView(views: [preview, labels, remove])
-            capsule.spacing = 4
-            capsule.edgeInsets = NSEdgeInsets(top: 4, left: 6, bottom: 4, right: 4)
-            capsule.wantsLayer = true
-            capsule.layer?.cornerRadius = 8
-            capsule.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+            let content = NSStackView(views: [preview, labels, remove])
+            content.spacing = 6
+            content.alignment = .centerY
+            content.translatesAutoresizingMaskIntoConstraints = false
+            let capsule = SurfaceCardView(radius: 10)
+            capsule.translatesAutoresizingMaskIntoConstraints = false
+            capsule.addSubview(content)
+            NSLayoutConstraint.activate([
+                content.leadingAnchor.constraint(equalTo: capsule.leadingAnchor, constant: 8),
+                content.trailingAnchor.constraint(equalTo: capsule.trailingAnchor, constant: -6),
+                content.topAnchor.constraint(equalTo: capsule.topAnchor, constant: 6),
+                content.bottomAnchor.constraint(equalTo: capsule.bottomAnchor, constant: -6),
+            ])
             capsule.toolTip = attachment.fileName
             items.addArrangedSubview(capsule)
         }

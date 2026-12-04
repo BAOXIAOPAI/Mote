@@ -5,7 +5,7 @@ final class AITranslationSettingsViewController: NSViewController, NSWindowDeleg
     private static var windowController: NSWindowController?
     private var settings: AppSettings { SharedEnvironment.shared.appSettings }
     private let aiSettings = AISettings.shared
-    private let profiles = NSPopUpButton()
+    private let profiles = CapsulePopUpButton(frame: .zero, pullsDown: false)
     private let destination = NSTextField(labelWithString: "")
     private let promptScroll = NSTextView.scrollableTextView()
     private var promptView: NSTextView { promptScroll.documentView as! NSTextView }
@@ -35,7 +35,7 @@ final class AITranslationSettingsViewController: NSViewController, NSWindowDeleg
     func windowWillClose(_ notification: Notification) { Self.windowController = nil }
 
     override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 380))
+        view = SettingsFormLayout.windowContent(size: NSSize(width: 500, height: 380))
         buildLayout()
     }
 
@@ -94,6 +94,8 @@ final class AITranslationSettingsViewController: NSViewController, NSWindowDeleg
         let modelLabel = NSTextField(labelWithString: String(localized: "Translation model"))
         profiles.setAccessibilityLabel(modelLabel.stringValue)
         profiles.cell?.lineBreakMode = .byTruncatingMiddle
+        profiles.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        profiles.setContentHuggingPriority(.defaultLow, for: .horizontal)
         profiles.target = self
         profiles.action = #selector(updateDestination)
         let modelRow = NSStackView(views: [modelLabel, profiles])
@@ -112,7 +114,11 @@ final class AITranslationSettingsViewController: NSViewController, NSWindowDeleg
         validationLabel.textColor = .systemRed
         validationLabel.isHidden = true
 
-        promptScroll.borderType = .bezelBorder
+        promptScroll.borderType = .noBorder
+        promptScroll.drawsBackground = false
+        promptScroll.scrollerStyle = .overlay
+        promptScroll.autohidesScrollers = true
+        promptView.drawsBackground = false
         promptScroll.hasVerticalScroller = true
         promptScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
         promptView.setAccessibilityLabel(promptLabel.stringValue)
@@ -125,32 +131,43 @@ final class AITranslationSettingsViewController: NSViewController, NSWindowDeleg
         promptView.font = .systemFont(ofSize: NSFont.systemFontSize)
         promptView.textContainerInset = NSSize(width: 6, height: 6)
 
-        let restore = NSButton(title: String(localized: "Restore Default"), target: self, action: #selector(restoreDefault))
-        let cancel = NSButton(title: String(localized: "Cancel"), target: self, action: #selector(close))
-        let save = NSButton(title: String(localized: "Save"), target: self, action: #selector(saveSettings))
+        let restore = SettingsFormLayout.button(String(localized: "Restore Default"), target: self, action: #selector(restoreDefault))
+        let cancel = SettingsFormLayout.button(String(localized: "Cancel"), target: self, action: #selector(close))
+        let save = SettingsFormLayout.button(String(localized: "Save"), target: self, action: #selector(saveSettings), primary: true)
         cancel.keyEquivalent = "\u{1B}"
         save.keyEquivalent = "\r"
         let buttons = NSStackView(views: [restore, NSView(), cancel, save])
         buttons.alignment = .centerY
-        let form = NSStackView(views: [modelRow, destination, timeoutHint, promptLabel, promptHint, promptScroll, validationLabel, buttons])
-        form.orientation = .vertical
-        form.alignment = .leading
-        form.spacing = 8
-        form.setCustomSpacing(16, after: timeoutHint)
-        form.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(form)
+        let modelGroup = SettingsFormLayout.group([modelRow, destination, timeoutHint], spacing: 6)
+        let editorGroup = SettingsFormLayout.group([promptLabel, promptHint, SettingsFormLayout.input(promptScroll)], spacing: 6)
+        let form = SettingsFormLayout.column([modelGroup, editorGroup], spacing: 12)
+        let inset: CGFloat = 16
+        let scroll = SettingsFormLayout.scrollForm(form, inset: inset)
+        view.addSubview(scroll)
+
+        let footer = NSStackView(views: [validationLabel, buttons])
+        footer.orientation = .vertical
+        footer.alignment = .leading
+        footer.spacing = 4
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(footer)
+
+        // Give spare height to the editor. At the minimum window size the
+        // document can exceed the viewport without pushing the actions away.
+        let fitViewport = form.heightAnchor.constraint(equalTo: scroll.heightAnchor, constant: -2 * inset)
+        fitViewport.priority = .defaultLow
         NSLayoutConstraint.activate([
-            form.topAnchor.constraint(equalTo: view.topAnchor, constant: 16),
-            form.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16),
-            form.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
-            form.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
-            modelRow.widthAnchor.constraint(equalTo: form.widthAnchor),
-            destination.widthAnchor.constraint(equalTo: form.widthAnchor),
-            timeoutHint.widthAnchor.constraint(equalTo: form.widthAnchor),
-            promptHint.widthAnchor.constraint(equalTo: form.widthAnchor),
-            promptScroll.widthAnchor.constraint(equalTo: form.widthAnchor),
-            validationLabel.widthAnchor.constraint(equalTo: form.widthAnchor),
-            buttons.widthAnchor.constraint(equalTo: form.widthAnchor),
+            fitViewport,
+            form.heightAnchor.constraint(greaterThanOrEqualTo: scroll.heightAnchor, constant: -2 * inset),
+            scroll.topAnchor.constraint(equalTo: view.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -8),
+            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: inset),
+            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -inset),
+            footer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
+            validationLabel.widthAnchor.constraint(equalTo: footer.widthAnchor),
+            buttons.widthAnchor.constraint(equalTo: footer.widthAnchor),
         ])
     }
 

@@ -16,22 +16,20 @@ final class EngineTagView: NSView {
     private func setup() {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = 9
-        layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.12).cgColor
 
         iconView.symbolConfiguration = .init(pointSize: 10, weight: .regular)
-        iconView.contentTintColor = .tertiaryLabelColor
+        iconView.contentTintColor = .secondaryLabelColor
         iconView.translatesAutoresizingMaskIntoConstraints = false
 
         label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        label.textColor = .tertiaryLabelColor
+        label.textColor = .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(iconView)
         addSubview(label)
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 18),
+            heightAnchor.constraint(equalToConstant: 20),
             iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconView.widthAnchor.constraint(equalToConstant: 12),
@@ -42,9 +40,15 @@ final class EngineTagView: NSView {
         ])
     }
 
+    override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        super.updateLayer()
-        layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.12).cgColor
+        applySurfaceEdge(radius: 10)
+        layer?.backgroundColor = NSColor.lingoPillFill(isDark: isDarkAppearance).cgColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 
     func configure(_ engine: TranslationEngineType) {

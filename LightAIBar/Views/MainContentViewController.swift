@@ -6,7 +6,6 @@ final class MainContentViewController: NSViewController {
 
     private var segmented: ModernSegmentedControl!
     private var tabBar: NSStackView!
-    private var divider: NSBox!
     private var containerView: NSView!
     private let translationVC = TranslationViewController()
     private let chatVC: AIChatViewController
@@ -83,7 +82,7 @@ final class MainContentViewController: NSViewController {
         // absorbs the slack and fittingSize keeps reporting the old height —
         // so the popover never shrinks back after the content shrinks. Sum
         // the children's own fittingSize instead to get the true minimum.
-        let content = 8 + tabBar.fittingSize.height + 6 + divider.fittingSize.height + containerView.fittingSize.height
+        let content = 10 + tabBar.fittingSize.height + 4 + containerView.fittingSize.height
         let size = NSSize(width: contentWidthConstraint.constant, height: max(170, content))
         guard size != lastReportedSize else { return }
         lastReportedSize = size
@@ -104,28 +103,18 @@ final class MainContentViewController: NSViewController {
         tabBar.distribution = .fill
         tabBar.translatesAutoresizingMaskIntoConstraints = false
 
-        divider = NSBox()
-        divider.boxType = .separator
-        divider.translatesAutoresizingMaskIntoConstraints = false
-
         containerView = NSView()
         containerView.translatesAutoresizingMaskIntoConstraints = false
 
         view.addSubview(tabBar)
-        view.addSubview(divider)
         view.addSubview(containerView)
 
         NSLayoutConstraint.activate([
-            tabBar.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
+            tabBar.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
             tabBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             tabBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
 
-            divider.topAnchor.constraint(equalTo: tabBar.bottomAnchor, constant: 6),
-            divider.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            divider.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            divider.heightAnchor.constraint(equalToConstant: 1),
-
-            containerView.topAnchor.constraint(equalTo: divider.bottomAnchor),
+            containerView.topAnchor.constraint(equalTo: tabBar.bottomAnchor, constant: 4),
             containerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             containerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             containerView.bottomAnchor.constraint(equalTo: view.bottomAnchor),

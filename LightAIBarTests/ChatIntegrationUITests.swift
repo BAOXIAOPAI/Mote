@@ -292,6 +292,102 @@ extension ChatConversationTests {
         #expect(try String(contentsOf: good, encoding: .utf8) == "original")
         #expect(FileManager.default.fileExists(atPath: bad.path))
     }
+
+    @Test func modernChatChromeFitsBothWidthsAndAppearancesWithoutLosingNativeEditing() async throws {
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        let chat = fixture.controller()
+        let main = MainContentViewController(chatController: chat)
+        let panel = StatusBarPopoverPanel(contentViewController: main)
+        defer { panel.close() }
+        main.onPreferredSizeChange = { [weak panel] in panel?.setPreferredContentSize($0) }
+        let question = "用原生 AppKit 呈现流畅、清晰的界面。"
+        let answer = "## A calmer workspace\nReadable text, **clear hierarchy** and native selection.\n\n```swift\nlet title = \"Liquid Glass\"\nlet identifier = \"" + String(repeating: "long_code_token_", count: 12) + "\"\n```\n\n- Compact when you need it\n- Room to read when expanded"
+        fixture.session.restore(messages: [.init(role: "user", content: question), .init(role: "assistant", content: answer)])
+        let transcript = try #require(uiDescendants(chat.view).compactMap { $0 as? ChatTranscriptTextView }.first)
+        try await waitForChatUI { transcript.string.contains("A calmer workspace") }
+        let input = try #require(uiDescendants(chat.view).compactMap { $0 as? ChatInputTextView }.first)
+        input.string = "Keep this unsent draft."
+        chat.textDidChange(Notification(name: NSText.didChangeNotification, object: input))
+        let send = try #require(uiDescendants(chat.view).compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Send") })
+        try await waitForChatUI { send.isEnabled }
+        let expand = try #require(uiDescendants(chat.view).compactMap { $0 as? NSButton }.first { $0.toolTip == String(localized: "Expand chat") })
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            panel.appearance = NSAppearance(named: appearance)
+            for width: CGFloat in [340, 560] {
+                if chat.isExpanded != (width == 560) { expand.performClick(nil) }
+                main.view.layoutSubtreeIfNeeded()
+                panel.setPreferredContentSize(main.preferredContentSize)
+                panel.contentView?.layoutSubtreeIfNeeded()
+                #expect(panel.frame.width == width)
+                for button in uiDescendants(chat.view).compactMap({ $0 as? NSButton }) where !button.isHidden {
+                    let rect = button.convert(button.bounds, to: chat.view)
+                    #expect(rect.minX >= -0.5 && rect.maxX <= width + 0.5)
+                    #expect(rect.width >= 24 && rect.height >= 24)
+                }
+                #expect(input.string == "Keep this unsent draft.")
+                #expect(input.isEditable && transcript.isSelectable)
+                #expect(send.imagePosition == .imageOnly)
+                #expect(transcript.isDarkAppearance == (appearance == .darkAqua))
+                #expect(uiDescendants(chat.view).compactMap { $0 as? NSScrollView }.allSatisfy { $0.borderType == .noBorder })
+                #expect(!chat.view.hasAmbiguousLayout)
+                try saveUISnapshot(panel.contentView!, name: "chat-\(Int(width))-\(appearance.rawValue)")
+            }
+        }
+        let index = (transcript.string as NSString).range(of: question).location
+        #expect(transcript.textStorage?.attribute(.chatQuestionSurface, at: index, effectiveRange: nil) != nil)
+    }
+
+    @Test func groupedSettingsAndPanelTabsHaveUsableScrollableLayouts() async throws {
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        let main = MainContentViewController(chatController: fixture.controller())
+        let panel = StatusBarPopoverPanel(contentViewController: main)
+        defer { panel.close() }
+        main.onPreferredSizeChange = { [weak panel] in panel?.setPreferredContentSize($0) }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            panel.appearance = NSAppearance(named: appearance)
+            for tab in [AppState.Tab.settings, .history, .translate] {
+                SharedEnvironment.shared.appState.activeTab = tab
+                await Task.yield()
+                main.view.layoutSubtreeIfNeeded()
+                panel.setPreferredContentSize(main.preferredContentSize)
+                panel.contentView?.layoutSubtreeIfNeeded()
+                #expect(panel.frame.width == 340)
+                #expect(panel.frame.height > 200)
+                try saveUISnapshot(panel.contentView!, name: "\(tab)-\(appearance.rawValue)")
+            }
+        }
+        let controller = AISettingsViewController(settings: fixture.settings)
+        let window = NSWindow(contentViewController: controller)
+        defer { window.close() }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            for size in [NSSize(width: 520, height: 390), NSSize(width: 700, height: 760)] {
+                window.setContentSize(size)
+                controller.view.layoutSubtreeIfNeeded()
+                let scroll = try #require(uiDescendants(controller.view).compactMap { $0 as? NSScrollView }.first)
+                #expect(scroll.bounds.height > 100)
+                #expect(scroll.documentView!.bounds.height > scroll.bounds.height)
+                let save = try #require(uiDescendants(controller.view).compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") })
+                #expect(controller.view.bounds.contains(save.convert(save.bounds, to: controller.view)))
+                try saveUISnapshot(controller.view, name: "ai-settings-\(Int(size.width))-\(appearance.rawValue)")
+            }
+        }
+    }
+}
+
+/// Optional local-only visual artifacts; no user history, credentials or network requests.
+@MainActor
+private func saveUISnapshot(_ view: NSView, name: String) throws {
+    guard let directory = ProcessInfo.processInfo.environment["LIGHTAIBAR_UI_SNAPSHOTS"] else { return }
+    view.layoutSubtreeIfNeeded()
+    let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    let data = try #require(bitmap.representation(using: .png, properties: [:]))
+    let folder = URL(fileURLWithPath: directory, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try data.write(to: folder.appendingPathComponent(name + ".png"))
 }
 
 @MainActor

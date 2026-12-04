@@ -1,19 +1,47 @@
 import AppKit
 import KeyboardShortcuts
 
+/// Quiet content surface over the panel material. Only the outer shell uses live glass.
+class SurfaceCardView: NSView {
+    private let radius: CGFloat
+
+    init(radius: CGFloat = 16) {
+        self.radius = radius
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        applySurfaceEdge(radius: radius)
+        layer?.backgroundColor = isDarkAppearance ? NSColor(white: 1, alpha: 0.065).cgColor
+                                                  : NSColor(white: 1, alpha: 0.54).cgColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
+    }
+}
+
 /// Pill-shaped host for a plain `NSTextField`. Wraps the unbezeled field in
 /// the same translucent rounded background used by `RecorderPillBox`, so the
 /// timeout input visually matches the shortcut recorder.
-final class PillFieldBox: NSView {
+final class PillFieldBox: SurfaceCardView {
     private let field: NSTextField
 
     init(field: NSTextField) {
         self.field = field
-        super.init(frame: .zero)
+        super.init(radius: 11)
         translatesAutoresizingMaskIntoConstraints = false
-        wantsLayer = true
-        layer?.cornerRadius = 11
-        layer?.cornerCurve = .continuous
 
         field.translatesAutoresizingMaskIntoConstraints = false
         addSubview(field)
@@ -41,17 +69,6 @@ final class PillFieldBox: NSView {
 
     override var allowsVibrancy: Bool { false }
 
-    override func updateLayer() {
-        super.updateLayer()
-        let isDark = isDarkAppearance
-        layer?.backgroundColor = NSColor.lingoPillFill(isDark: isDark).cgColor
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-    }
-
     /// Clicks on the pill padding focus the field, matching how a bezeled
     /// NSTextField's chrome normally captures a click.
     override func mouseDown(with event: NSEvent) {
@@ -64,16 +81,13 @@ final class PillFieldBox: NSView {
 /// popover's vibrancy material. We strip the bezel off the recorder and draw
 /// our own translucent rounded background that matches the History tab's
 /// search field, so the two controls read as the same visual style.
-final class RecorderPillBox: NSView {
+final class RecorderPillBox: SurfaceCardView {
     private let recorder: KeyboardShortcuts.RecorderCocoa
 
     init(recorder: KeyboardShortcuts.RecorderCocoa) {
         self.recorder = recorder
-        super.init(frame: .zero)
+        super.init(radius: 11)
         translatesAutoresizingMaskIntoConstraints = false
-        wantsLayer = true
-        layer?.cornerRadius = 11
-        layer?.cornerCurve = .continuous
 
         recorder.isBezeled = false
         recorder.isBordered = false
@@ -109,17 +123,6 @@ final class RecorderPillBox: NSView {
     /// the caret and placeholder colors resolve straight from the label /
     /// accent palette instead of a vibrancy-tinted variant.
     override var allowsVibrancy: Bool { false }
-
-    override func updateLayer() {
-        super.updateLayer()
-        let isDark = isDarkAppearance
-        layer?.backgroundColor = NSColor.lingoPillFill(isDark: isDark).cgColor
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-    }
 
     /// Clicks on the pill padding around the recorder should still focus it,
     /// matching how the stock search field bezel behaves.

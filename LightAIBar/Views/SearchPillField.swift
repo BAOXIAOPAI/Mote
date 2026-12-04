@@ -15,6 +15,7 @@ final class SearchPillField: NSView, NSTextFieldDelegate {
         get { _placeholderText }
         set {
             _placeholderText = newValue
+            textField.setAccessibilityLabel(newValue)
             refreshPlaceholder()
         }
     }
@@ -25,18 +26,10 @@ final class SearchPillField: NSView, NSTextFieldDelegate {
             textField.placeholderString = nil
             return
         }
-        // With vibrancy disabled, `tertiaryLabelColor` resolves to its raw
-        // baseline, which is so light on a dark popover that the hint reads as
-        // bright white. Pick an explicit, appearance-aware gray that sits in
-        // roughly the same spot vibrancy used to land `tertiaryLabelColor`.
-        let isDark = isDarkAppearance
-        let color: NSColor = isDark
-            ? NSColor(white: 1, alpha: 0.30)
-            : NSColor(white: 0, alpha: 0.30)
         textField.placeholderAttributedString = NSAttributedString(
             string: s,
             attributes: [
-                .foregroundColor: color,
+                .foregroundColor: NSColor.secondaryLabelColor,
                 .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
             ]
         )
@@ -55,8 +48,6 @@ final class SearchPillField: NSView, NSTextFieldDelegate {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerRadius = 11
-        layer?.cornerCurve = .continuous
 
         icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
         icon.contentTintColor = .secondaryLabelColor
@@ -74,8 +65,8 @@ final class SearchPillField: NSView, NSTextFieldDelegate {
         addSubview(textField)
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 22),
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            heightAnchor.constraint(equalToConstant: 28),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 14),
             icon.heightAnchor.constraint(equalToConstant: 14),
@@ -88,8 +79,9 @@ final class SearchPillField: NSView, NSTextFieldDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        super.updateLayer()
+        applySurfaceEdge(radius: 14)
         let isDark = isDarkAppearance
         layer?.backgroundColor = NSColor.lingoPillFill(isDark: isDark).cgColor
     }
@@ -98,6 +90,11 @@ final class SearchPillField: NSView, NSTextFieldDelegate {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
         refreshPlaceholder()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
     }
 
     /// Clicking on the pill's background (outside the text field proper) should

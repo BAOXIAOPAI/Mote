@@ -70,15 +70,30 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         catch { session.error = error.localizedDescription }
         renderer = ChatTranscriptRenderer(processor: processor)
 
-        let clear = NSButton(title: String(localized: "New Chat"), target: self, action: #selector(clearChat))
-        clear.bezelStyle = .rounded
-        clear.controlSize = .small
+        let clear = IconPillButton()
+        clear.title = String(localized: "New Chat")
+        clear.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
+        clear.imagePosition = .imageOnly
+        clear.toolTip = clear.title
+        clear.target = self
+        clear.action = #selector(clearChat)
+        clear.font = .systemFont(ofSize: 11, weight: .medium)
+        clear.symbolConfiguration = .init(pointSize: 12, weight: .medium)
+        clear.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            clear.widthAnchor.constraint(equalToConstant: 28),
+            clear.heightAnchor.constraint(equalToConstant: 28),
+        ])
+        clear.setAccessibilityLabel(clear.title)
+        clear.setContentCompressionResistancePriority(.required, for: .horizontal)
         copyButton = symbolButton("doc.on.doc", label: String(localized: "Copy Answer"), action: #selector(copyAnswer))
         regenerateButton = symbolButton("arrow.clockwise", label: String(localized: "Regenerate"), action: #selector(regenerate))
         expandButton = symbolButton("arrow.up.left.and.arrow.down.right", label: String(localized: "Expand chat"), action: #selector(toggleExpansion))
         pinButton = symbolButton("pin.slash", label: String(localized: "Pin panel (keep open until manually closed)"), action: #selector(togglePin))
-        profilePopup = NSPopUpButton()
+        profilePopup = CapsulePopUpButton(frame: .zero, pullsDown: false)
         profilePopup.controlSize = .small
+        profilePopup.font = .systemFont(ofSize: 11)
+        profilePopup.isBordered = false
         profilePopup.target = self
         profilePopup.action = #selector(selectProfile(_:))
         profilePopup.setAccessibilityLabel(String(localized: "Select AI profile"))
@@ -86,20 +101,35 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         profilePopup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         profilePopup.translatesAutoresizingMaskIntoConstraints = false
         profilePopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
-        profilePopup.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true
-        let toolbar = NSStackView(views: [clear, copyButton, regenerateButton, NSView(), profilePopup, expandButton, pinButton])
-        toolbar.spacing = 4
+        profilePopup.widthAnchor.constraint(lessThanOrEqualToConstant: 235).isActive = true
+        let configuration = symbolButton("slider.horizontal.3", label: String(localized: "AI settings"), action: #selector(configure))
+        let toolbarSpacer = NSView()
+        profilePopup.setContentHuggingPriority(.init(rawValue: 251), for: .horizontal)
+        let toolbar = NSStackView(views: [profilePopup, toolbarSpacer, clear, expandButton, pinButton, configuration])
+        toolbar.spacing = 6
+        toolbar.alignment = .centerY
         toolbar.distribution = .fill
-
         transcriptScroll = scrollView(for: transcript, editable: false)
         transcriptHeight = transcriptScroll.heightAnchor.constraint(equalToConstant: isExpanded ? 390 : 250)
         transcriptHeight.isActive = true
         transcript.isRichText = true
         transcript.setAccessibilityLabel(String(localized: "Conversation"))
+        transcript.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue]
+        let transcriptCard = SurfaceCardView(radius: 16)
+        transcriptCard.translatesAutoresizingMaskIntoConstraints = false
+        transcriptScroll.translatesAutoresizingMaskIntoConstraints = false
+        transcriptCard.addSubview(transcriptScroll)
+        NSLayoutConstraint.activate([
+            transcriptScroll.leadingAnchor.constraint(equalTo: transcriptCard.leadingAnchor, constant: 4),
+            transcriptScroll.trailingAnchor.constraint(equalTo: transcriptCard.trailingAnchor, constant: -4),
+            transcriptScroll.topAnchor.constraint(equalTo: transcriptCard.topAnchor, constant: 4),
+            transcriptScroll.bottomAnchor.constraint(equalTo: transcriptCard.bottomAnchor, constant: -4),
+        ])
+
         let inputScroll = scrollView(for: input, editable: true)
-        inputScroll.borderType = .bezelBorder
-        inputScroll.heightAnchor.constraint(equalToConstant: 70).isActive = true
+        inputScroll.heightAnchor.constraint(equalToConstant: 72).isActive = true
         input.delegate = self
+        input.placeholder = String(localized: "Ask anything")
         input.setAccessibilityLabel(String(localized: "Question"))
         input.isAutomaticQuoteSubstitutionEnabled = false
         input.isAutomaticDashSubstitutionEnabled = false
@@ -108,19 +138,53 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         attachmentStrip.onRemove = { [weak self] in self?.removeAttachment($0) }
         attachmentButton = symbolButton("plus", label: String(localized: "Add attachments"), action: #selector(showAttachmentMenu(_:)))
         microphoneButton = symbolButton("mic", label: String(localized: "Start voice input"), action: #selector(toggleSpeech))
-        sendButton = NSButton(title: String(localized: "Send"), target: self, action: #selector(submit))
-        sendButton.bezelStyle = .rounded
+        let send = IconPillButton()
+        send.prominent = true
+        send.title = String(localized: "Send")
+        send.imagePosition = .imageOnly
+        send.symbolConfiguration = .init(pointSize: 14, weight: .semibold)
+        send.toolTip = send.title
+        send.target = self
+        send.action = #selector(submit)
+        send.font = .systemFont(ofSize: 11, weight: .semibold)
+        send.setContentCompressionResistancePriority(.required, for: .horizontal)
+        send.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            send.widthAnchor.constraint(equalToConstant: 32),
+            send.heightAnchor.constraint(equalToConstant: 32),
+        ])
+        sendButton = send
+        let footer = NSStackView(views: [attachmentButton, microphoneButton, NSView(), sendButton])
+        footer.spacing = 6
+        footer.alignment = .centerY
+        let composer = NSStackView(views: [attachmentStrip, inputScroll, footer])
+        composer.orientation = .vertical
+        composer.alignment = .leading
+        composer.spacing = 8
+        composer.translatesAutoresizingMaskIntoConstraints = false
+        for child in composer.views { child.widthAnchor.constraint(equalTo: composer.widthAnchor).isActive = true }
+        let inputCard = SurfaceCardView(radius: 16)
+        inputCard.translatesAutoresizingMaskIntoConstraints = false
+        inputCard.addSubview(composer)
+        NSLayoutConstraint.activate([
+            composer.leadingAnchor.constraint(equalTo: inputCard.leadingAnchor, constant: 10),
+            composer.trailingAnchor.constraint(equalTo: inputCard.trailingAnchor, constant: -10),
+            composer.topAnchor.constraint(equalTo: inputCard.topAnchor, constant: 10),
+            composer.bottomAnchor.constraint(equalTo: inputCard.bottomAnchor, constant: -10),
+        ])
         let hint = NSTextField(wrappingLabelWithString: String(localized: "Return to send · Shift-Return for a new line"))
         hint.font = .systemFont(ofSize: 10)
         hint.textColor = .secondaryLabelColor
+        hint.alignment = .center
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let footer = NSStackView(views: [attachmentButton, microphoneButton, hint, NSView(), sendButton])
-        footer.spacing = 6
         status.font = .systemFont(ofSize: 11)
         status.maximumNumberOfLines = 3
         status.isSelectable = true
         status.textColor = .secondaryLabelColor
-        let stack = NSStackView(views: [toolbar, transcriptScroll, status, attachmentStrip, inputScroll, footer])
+        let answerActions = NSStackView(views: [hint, NSView(), copyButton, regenerateButton])
+        answerActions.spacing = 4
+        answerActions.alignment = .centerY
+        let stack = NSStackView(views: [toolbar, transcriptCard, status, inputCard, answerActions])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
@@ -158,14 +222,16 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
     }
 
     private func symbolButton(_ symbol: String, label: String, action: Selector) -> NSButton {
-        let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage(), target: self, action: action)
-        button.isBordered = false
+        let button = IconPillButton()
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage()
+        button.target = self
+        button.action = action
         button.imagePosition = .imageOnly
         button.symbolConfiguration = .init(pointSize: 13, weight: .regular)
         button.toolTip = label
         button.setAccessibilityLabel(label)
         button.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([button.widthAnchor.constraint(equalToConstant: 22), button.heightAnchor.constraint(equalToConstant: 24)])
+        NSLayoutConstraint.activate([button.widthAnchor.constraint(equalToConstant: 28), button.heightAnchor.constraint(equalToConstant: 28)])
         return button
     }
 
@@ -173,13 +239,18 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false
+        scroll.borderType = .noBorder
         text.isEditable = editable
         text.isSelectable = true
         text.isRichText = false
         text.drawsBackground = false
         text.font = .systemFont(ofSize: 13)
-        text.textContainerInset = NSSize(width: 6, height: 6)
+        text.textContainerInset = NSSize(width: editable ? 2 : 10, height: editable ? 4 : 12)
+        text.textContainer?.lineFragmentPadding = 0
+        text.minSize = .zero
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         text.isVerticallyResizable = true
         text.isHorizontallyResizable = false
         text.autoresizingMask = [.width]
@@ -212,6 +283,10 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         if input.string != session.draft { input.string = session.draft }
         input.isEditable = !session.isSending
         sendButton.title = session.isSending ? String(localized: "Stop") : String(localized: "Send")
+        sendButton.image = NSImage(systemSymbolName: session.isSending ? "stop.fill" : "arrow.up", accessibilityDescription: nil)
+        sendButton.imagePosition = .imageOnly
+        sendButton.toolTip = sendButton.title
+        sendButton.setAccessibilityLabel(sendButton.title)
         sendButton.isEnabled = session.isSending || (importingCount == 0 &&
             (!session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !session.attachments.isEmpty))
         copyButton.isEnabled = session.messages.last?.role == "assistant"
@@ -236,6 +311,7 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         pinButton.image = NSImage(systemSymbolName: pinned ? "pin.fill" : "pin.slash", accessibilityDescription: nil)
         pinButton.toolTip = pinned ? String(localized: "Unpin panel (allow auto-close)") : String(localized: "Pin panel (keep open until manually closed)")
         pinButton.setAccessibilityLabel(pinButton.toolTip)
+        pinButton.state = pinned ? .on : .off
     }
 
     @objc private func toggleExpansion() {
@@ -251,6 +327,7 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         expandButton.image = NSImage(systemSymbolName: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", accessibilityDescription: nil)
         expandButton.toolTip = isExpanded ? String(localized: "Collapse chat") : String(localized: "Expand chat")
         expandButton.setAccessibilityLabel(expandButton.toolTip)
+        expandButton.state = isExpanded ? .on : .off
     }
 
     private func updateProfilePicker() {
@@ -265,7 +342,7 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         manage.target = self
         profilePopup.menu?.addItem(manage)
         if let index = settings.profiles.firstIndex(where: { $0.id == settings.activeProfileID }) { profilePopup.selectItem(at: index) }
-        profilePopup.toolTip = String(localized: "Select AI profile")
+        profilePopup.toolTip = profilePopup.selectedItem?.title ?? String(localized: "Select AI profile")
     }
 
     @objc private func selectProfile(_ sender: NSPopUpButton) {

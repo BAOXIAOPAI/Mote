@@ -328,7 +328,7 @@ struct ChatMarkdownRenderer {
             case let .heading(level, text):
                 appendInline(text, to: result, attributes: headingAttributes(level: level))
             case let .list(_, marker, text, indentation):
-                let attributes = listAttributes(indentation: indentation)
+                let attributes = listAttributes(indentation: indentation, marker: marker)
                 result.append(NSAttributedString(string: marker + "\t", attributes: attributes))
                 appendInline(text, to: result, attributes: attributes)
             case let .paragraph(text):
@@ -353,13 +353,28 @@ struct ChatMarkdownRenderer {
         let codeAttributes = codeAttributes()
         if let language = codeBlock.language {
             var labelAttributes = codeAttributes
-            labelAttributes[.font] = NSFont.systemFont(ofSize: 10, weight: .medium)
+            labelAttributes[.font] = NSFont.systemFont(ofSize: 10, weight: .semibold)
             labelAttributes[.foregroundColor] = NSColor.secondaryLabelColor
+            if let paragraph = (codeAttributes[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
+                paragraph.paragraphSpacingBefore = 4
+                paragraph.paragraphSpacing = 6
+                labelAttributes[.paragraphStyle] = paragraph
+            }
             result.append(NSAttributedString(string: language, attributes: labelAttributes))
             result.append(NSAttributedString(string: "\n", attributes: labelAttributes))
         }
         if !codeBlock.code.isEmpty {
             result.append(NSAttributedString(string: codeBlock.code, attributes: codeAttributes))
+        }
+        if result.length > start {
+            let source = result.string as NSString
+            let first = source.paragraphRange(for: NSRange(location: start, length: 0))
+            let last = source.paragraphRange(for: NSRange(location: result.length - 1, length: 0))
+            for (range, leading) in [(first, true), (last, false)] {
+                let paragraph = (result.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+                if leading { paragraph.paragraphSpacingBefore = 10 } else { paragraph.paragraphSpacing = 10 }
+                result.addAttribute(.paragraphStyle, value: paragraph, range: NSIntersectionRange(range, NSRange(location: start, length: result.length - start)))
+            }
         }
     }
 
@@ -533,8 +548,9 @@ struct ChatMarkdownRenderer {
 
     private func bodyAttributes() -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 3
-        paragraph.paragraphSpacing = 4
+        paragraph.lineSpacing = 4
+        paragraph.paragraphSpacing = 6
+        paragraph.lineBreakMode = .byWordWrapping
         return [
             .font: NSFont.systemFont(ofSize: 13),
             .foregroundColor: NSColor.labelColor,
@@ -544,9 +560,10 @@ struct ChatMarkdownRenderer {
 
     private func headingAttributes(level: Int) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.paragraphSpacingBefore = level == 1 ? 8 : 5
-        paragraph.paragraphSpacing = 4
+        paragraph.paragraphSpacingBefore = level == 1 ? 10 : 8
+        paragraph.paragraphSpacing = 6
         paragraph.lineSpacing = 2
+        paragraph.lineBreakMode = .byWordWrapping
         let size: CGFloat = switch level {
         case 1: 20
         case 2: 17
@@ -559,12 +576,16 @@ struct ChatMarkdownRenderer {
         ]
     }
 
-    private func listAttributes(indentation: Int) -> [NSAttributedString.Key: Any] {
+    private func listAttributes(indentation: Int, marker: String) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 2
-        paragraph.paragraphSpacing = 2
-        paragraph.firstLineHeadIndent = CGFloat(indentation) * 5
-        paragraph.headIndent = paragraph.firstLineHeadIndent + 20
+        paragraph.lineSpacing = 3
+        paragraph.paragraphSpacing = 4
+        paragraph.lineBreakMode = .byWordWrapping
+        // Bound nesting so deeply indented output still has a readable text column
+        // at 340pt. Multi-digit ordered markers need a wider hanging indent.
+        paragraph.firstLineHeadIndent = CGFloat(min(indentation, 12)) * 4
+        let markerWidth = (marker as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width
+        paragraph.headIndent = paragraph.firstLineHeadIndent + min(56, max(20, ceil(markerWidth) + 8))
         paragraph.tabStops = [NSTextTab(textAlignment: .left, location: paragraph.headIndent)]
         return [
             .font: NSFont.systemFont(ofSize: 13),
@@ -575,11 +596,14 @@ struct ChatMarkdownRenderer {
 
     private func codeAttributes() -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 1
+        paragraph.lineSpacing = 3
         paragraph.paragraphSpacing = 0
         paragraph.firstLineHeadIndent = 10
         paragraph.headIndent = 10
         paragraph.tailIndent = -10
+        // Native character wrapping retains long URLs and code tokens at either
+        // panel width, without making the transcript horizontally scrollable.
+        paragraph.lineBreakMode = .byCharWrapping
         return [
             .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
             .foregroundColor: NSColor.textColor,
@@ -597,6 +621,8 @@ struct ChatMarkdownRenderer {
         if let paragraph = (base[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
             paragraph.firstLineHeadIndent = max(paragraph.firstLineHeadIndent, 10)
             paragraph.headIndent = max(paragraph.headIndent, 10)
+            paragraph.tailIndent = -10
+            paragraph.paragraphSpacing = 6
             result[.paragraphStyle] = paragraph
         }
         return result

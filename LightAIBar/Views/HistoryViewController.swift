@@ -12,10 +12,11 @@ final class HistoryViewController: NSViewController {
     private var searchField: SearchPillField!
     private var tableView: NSTableView!
     private var scrollView: NSScrollView!
+    private var emptyState: NSStackView!
+    private var emptyIcon: NSImageView!
     private var emptyLabel: NSTextField!
     private var countLabel: NSTextField!
     private var clearAllButton: NSButton!
-    private var bottomDivider: NSBox!
 
     private var allRecords: [TranslationRecord] = []
     private var filteredRecords: [TranslationRecord] = []
@@ -28,7 +29,7 @@ final class HistoryViewController: NSViewController {
     private var chatStore: ChatConversationStore { ChatConversationStore(context: modelContext) }
 
     private static let destructiveTint = NSColor(name: "LightAIBar.HistoryDestructive") { appearance in
-        let isDark = appearance.bestMatch(from: [.darkAqua, .vibrantDark]) != nil
+        let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         return isDark
             ? NSColor(red: 0.88, green: 0.42, blue: 0.42, alpha: 1)
             : NSColor(red: 0.68, green: 0.16, blue: 0.16, alpha: 1)
@@ -68,18 +69,31 @@ final class HistoryViewController: NSViewController {
         searchField.translatesAutoresizingMaskIntoConstraints = false
         searchField.onTextChange = { [weak self] text in self?.searchText = text }
 
+        let toolbar = NSStackView(views: [kindPicker, searchField])
+        toolbar.orientation = .vertical
+        toolbar.alignment = .leading
+        toolbar.spacing = 10
+        toolbar.detachesHiddenViews = true
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+
+        let listCard = SurfaceCardView(radius: 16)
+        listCard.translatesAutoresizingMaskIntoConstraints = false
+
         tableView = NSTableView()
         tableView.headerView = nil
-        tableView.rowHeight = 64
         tableView.intercellSpacing = NSSize(width: 0, height: 0)
         tableView.style = .plain
+        tableView.rowHeight = 84
         tableView.backgroundColor = .clear
+        tableView.usesAlternatingRowBackgroundColors = false
+        tableView.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         tableView.selectionHighlightStyle = .regular
         tableView.target = self
         tableView.action = #selector(rowClicked)
         tableView.dataSource = self
         tableView.delegate = self
         let col = NSTableColumn(identifier: .init("history"))
+        col.minWidth = 0
         col.resizingMask = .autoresizingMask
         tableView.addTableColumn(col)
 
@@ -87,19 +101,37 @@ final class HistoryViewController: NSViewController {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.documentView = tableView
         scrollView.hasVerticalScroller = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.autohidesScrollers = true
+        scrollView.borderType = .noBorder
         scrollView.drawsBackground = false
 
+        emptyIcon = NSImageView()
+        emptyIcon.symbolConfiguration = .init(pointSize: 26, weight: .light)
+        emptyIcon.contentTintColor = .tertiaryLabelColor
+        emptyIcon.translatesAutoresizingMaskIntoConstraints = false
+
         emptyLabel = NSTextField(labelWithString: String(localized: "No History"))
+        emptyLabel.font = .preferredFont(forTextStyle: .callout)
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
+        emptyLabel.maximumNumberOfLines = 2
+        emptyLabel.lineBreakMode = .byWordWrapping
+        emptyLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        emptyState = NSStackView(views: [emptyIcon, emptyLabel])
+        emptyState.orientation = .vertical
+        emptyState.alignment = .centerX
+        emptyState.spacing = 10
+        emptyState.translatesAutoresizingMaskIntoConstraints = false
 
         countLabel = NSTextField(labelWithString: "")
         countLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         countLabel.textColor = .secondaryLabelColor
         countLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        clearAllButton = NSButton()
+        clearAllButton = IconPillButton()
         clearAllButton.image = NSImage(systemSymbolName: "trash", accessibilityDescription: String(localized: "Clear All"))?
             .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
         clearAllButton.imagePosition = .imageOnly
@@ -107,48 +139,50 @@ final class HistoryViewController: NSViewController {
         clearAllButton.bezelStyle = .shadowlessSquare
         clearAllButton.contentTintColor = Self.destructiveTint
         clearAllButton.toolTip = String(localized: "Clear All")
+        clearAllButton.setAccessibilityLabel(String(localized: "Clear All"))
         clearAllButton.target = self
         clearAllButton.action = #selector(clearAll)
         clearAllButton.translatesAutoresizingMaskIntoConstraints = false
 
-        bottomDivider = NSBox()
-        bottomDivider.boxType = .separator
-        bottomDivider.translatesAutoresizingMaskIntoConstraints = false
-
         let footer = NSStackView(views: [countLabel, NSView(), clearAllButton])
         footer.orientation = .horizontal
+        footer.alignment = .centerY
         footer.spacing = 8
         footer.translatesAutoresizingMaskIntoConstraints = false
 
-        view.addSubview(kindPicker)
-        view.addSubview(searchField)
-        view.addSubview(scrollView)
-        view.addSubview(emptyLabel)
-        view.addSubview(bottomDivider)
-        view.addSubview(footer)
+        view.addSubview(toolbar)
+        view.addSubview(listCard)
+        listCard.addSubview(scrollView)
+        listCard.addSubview(emptyState)
+        listCard.addSubview(footer)
 
         NSLayoutConstraint.activate([
-            kindPicker.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
-            kindPicker.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            kindPicker.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-            searchField.topAnchor.constraint(equalTo: kindPicker.bottomAnchor, constant: 8),
-            searchField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            searchField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-            scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 8),
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: bottomDivider.topAnchor),
-            emptyLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
-            bottomDivider.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -4),
-            bottomDivider.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            bottomDivider.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            bottomDivider.heightAnchor.constraint(equalToConstant: 1),
-            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-            footer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6),
-            footer.heightAnchor.constraint(equalToConstant: 22),
-            view.heightAnchor.constraint(equalToConstant: 280),
+            toolbar.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
+            toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            toolbar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            kindPicker.widthAnchor.constraint(equalTo: toolbar.widthAnchor),
+            searchField.widthAnchor.constraint(equalTo: toolbar.widthAnchor),
+            listCard.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 12),
+            listCard.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            listCard.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            listCard.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
+            scrollView.topAnchor.constraint(equalTo: listCard.topAnchor, constant: 4),
+            scrollView.leadingAnchor.constraint(equalTo: listCard.leadingAnchor, constant: 4),
+            scrollView.trailingAnchor.constraint(equalTo: listCard.trailingAnchor, constant: -4),
+            scrollView.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -6),
+            emptyState.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
+            emptyState.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
+            emptyState.widthAnchor.constraint(lessThanOrEqualTo: scrollView.widthAnchor, constant: -32),
+            emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: emptyState.widthAnchor),
+            emptyIcon.widthAnchor.constraint(equalToConstant: 32),
+            emptyIcon.heightAnchor.constraint(equalToConstant: 32),
+            footer.leadingAnchor.constraint(equalTo: listCard.leadingAnchor, constant: 14),
+            footer.trailingAnchor.constraint(equalTo: listCard.trailingAnchor, constant: -10),
+            footer.bottomAnchor.constraint(equalTo: listCard.bottomAnchor, constant: -6),
+            footer.heightAnchor.constraint(equalToConstant: 30),
+            clearAllButton.widthAnchor.constraint(equalToConstant: 28),
+            clearAllButton.heightAnchor.constraint(equalToConstant: 28),
+            view.heightAnchor.constraint(equalToConstant: 340),
         ])
     }
 
@@ -188,7 +222,13 @@ final class HistoryViewController: NSViewController {
         let count = kind == .chat ? allConversations.count : allRecords.count
         let filteredCount = kind == .chat ? filteredConversations.count : filteredRecords.count
         emptyLabel.stringValue = searchText.isEmpty ? String(localized: "No History") : String(localized: "No Results")
-        emptyLabel.isHidden = filteredCount > 0
+        emptyState.isHidden = filteredCount > 0
+        emptyIcon.image = NSImage(
+            systemSymbolName: searchText.isEmpty
+                ? (kind == .chat ? "bubble.left.and.bubble.right" : "character.book.closed")
+                : "magnifyingglass",
+            accessibilityDescription: nil
+        )
         countLabel.stringValue = kind == .chat
             ? String(format: String(localized: "%lld chats"), count)
             : String(format: String(localized: "%lld records"), count)
@@ -199,7 +239,6 @@ final class HistoryViewController: NSViewController {
         let hasAny = count > 0
         searchField.isHidden = !hasAny
         countLabel.isHidden = !hasAny
-        bottomDivider.isHidden = !hasAny
     }
 
     func focusSearchField() {
@@ -352,22 +391,29 @@ private final class ChatHistoryCell: NSTableCellView {
     private let titleLabel = NSTextField(labelWithString: "")
     private let previewLabel = NSTextField(labelWithString: "")
     private let detailLabel = NSTextField(labelWithString: "")
-    private let favoriteButton = NSButton()
-    private let deleteButton = NSButton()
+    private let favoriteButton = IconPillButton()
+    private let deleteButton = IconPillButton()
     var onDelete: (() -> Void)?
     var onFavoriteToggle: (() -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         [titleLabel, previewLabel, detailLabel, favoriteButton, deleteButton].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
-        titleLabel.font = .preferredFont(forTextStyle: .callout)
+        titleLabel.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
         titleLabel.textColor = .labelColor
+        titleLabel.maximumNumberOfLines = 1
         titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         previewLabel.font = .preferredFont(forTextStyle: .callout)
         previewLabel.textColor = .secondaryLabelColor
+        previewLabel.maximumNumberOfLines = 1
         previewLabel.lineBreakMode = .byTruncatingTail
-        detailLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize - 1)
-        detailLabel.textColor = .tertiaryLabelColor
+        previewLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        detailLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        detailLabel.textColor = .secondaryLabelColor
+        detailLabel.maximumNumberOfLines = 1
+        detailLabel.lineBreakMode = .byTruncatingTail
+        detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         configureButton(favoriteButton, symbol: "star", title: String(localized: "Favorite"), action: #selector(favoriteTapped))
         configureButton(deleteButton, symbol: "xmark.circle.fill", title: String(localized: "Delete"), action: #selector(deleteTapped))
@@ -377,24 +423,24 @@ private final class ChatHistoryCell: NSTableCellView {
         addSubview(favoriteButton)
         addSubview(deleteButton)
         NSLayoutConstraint.activate([
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             titleLabel.trailingAnchor.constraint(equalTo: favoriteButton.leadingAnchor, constant: -6),
-            previewLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 3),
+            previewLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
             previewLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
             previewLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
-            detailLabel.topAnchor.constraint(equalTo: previewLabel.bottomAnchor, constant: 3),
+            detailLabel.topAnchor.constraint(equalTo: previewLabel.bottomAnchor, constant: 6),
             detailLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            detailLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            detailLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
+            detailLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            detailLabel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -10),
             favoriteButton.trailingAnchor.constraint(equalTo: deleteButton.leadingAnchor, constant: -4),
             favoriteButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            favoriteButton.widthAnchor.constraint(equalToConstant: 16),
-            favoriteButton.heightAnchor.constraint(equalToConstant: 16),
-            deleteButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            favoriteButton.widthAnchor.constraint(equalToConstant: 28),
+            favoriteButton.heightAnchor.constraint(equalToConstant: 28),
+            deleteButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             deleteButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            deleteButton.widthAnchor.constraint(equalToConstant: 16),
-            deleteButton.heightAnchor.constraint(equalToConstant: 16),
+            deleteButton.widthAnchor.constraint(equalToConstant: 28),
+            deleteButton.heightAnchor.constraint(equalToConstant: 28),
         ])
     }
 
@@ -403,12 +449,13 @@ private final class ChatHistoryCell: NSTableCellView {
 
     private func configureButton(_ button: NSButton, symbol: String, title: String, action: Selector) {
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)?
-            .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
         button.imagePosition = .imageOnly
         button.isBordered = false
         button.bezelStyle = .shadowlessSquare
-        button.contentTintColor = .tertiaryLabelColor
+        button.contentTintColor = .secondaryLabelColor
         button.toolTip = title
+        button.setAccessibilityLabel(title)
         button.target = self
         button.action = action
     }
@@ -417,15 +464,19 @@ private final class ChatHistoryCell: NSTableCellView {
         titleLabel.stringValue = conversation.title
         previewLabel.stringValue = conversation.messages.last?.content ?? ""
         detailLabel.stringValue = [conversation.modelName, Self.relativeTime(conversation.updatedAt)].filter { !$0.isEmpty }.joined(separator: " · ")
+        titleLabel.toolTip = titleLabel.stringValue
+        previewLabel.toolTip = previewLabel.stringValue
+        detailLabel.toolTip = detailLabel.stringValue
         setFavorited(conversation.favoritedAt != nil)
     }
 
     func setFavorited(_ favorited: Bool) {
         let title = favorited ? String(localized: "Unfavorite") : String(localized: "Favorite")
         favoriteButton.image = NSImage(systemSymbolName: favorited ? "star.fill" : "star", accessibilityDescription: title)?
-            .withSymbolConfiguration(.init(pointSize: 10, weight: favorited ? .bold : .regular))
-        favoriteButton.contentTintColor = favorited ? .systemYellow : .tertiaryLabelColor
+            .withSymbolConfiguration(.init(pointSize: 11, weight: favorited ? .semibold : .regular))
+        favoriteButton.contentTintColor = favorited ? .systemYellow : .secondaryLabelColor
         favoriteButton.toolTip = title
+        favoriteButton.setAccessibilityLabel(title)
     }
 
     @objc private func deleteTapped() { onDelete?() }

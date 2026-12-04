@@ -1,37 +1,5 @@
 import AppKit
 
-/// Translucent rounded surface that hosts the engine rows. Matches the fill
-/// used by the Translate-tab segmented control and the Settings pills so the
-/// engine list reads as part of the same surface family instead of an opaque
-/// card pasted over the popover material.
-final class EngineListBoxView: NSView {
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        layer?.cornerRadius = 10
-        layer?.cornerCurve = .continuous
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    /// Opt out of vibrancy so the layer fill renders flat over the popover
-    /// material — same trick PillFieldBox uses, otherwise the translucent
-    /// alpha gets re-tinted and the surface drifts off the pill palette.
-    override var allowsVibrancy: Bool { false }
-
-    override func updateLayer() {
-        super.updateLayer()
-        let isDark = isDarkAppearance
-        layer?.backgroundColor = NSColor.lingoPillFill(isDark: isDark).cgColor
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-    }
-}
-
 /// Flipped container so engine rows lay out top-to-bottom by their `frame.y`.
 final class FlippedListContainer: NSView {
     override var isFlipped: Bool { true }
@@ -50,7 +18,8 @@ final class EngineRowView: NSView {
     private let iconView = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private let handleView = NSImageView()
-    private let configureButton = NSButton()
+    private let configureButton = IconPillButton()
+    private var labelToConfigureConstraint: NSLayoutConstraint!
 
     private var onToggle: (() -> Void)?
     private var onDragHandleMouseDown: ((NSEvent) -> Void)?
@@ -76,7 +45,7 @@ final class EngineRowView: NSView {
 
         handleView.image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: nil)
         handleView.symbolConfiguration = .init(pointSize: 10, weight: .regular)
-        handleView.contentTintColor = .quaternaryLabelColor
+        handleView.contentTintColor = .secondaryLabelColor
         handleView.translatesAutoresizingMaskIntoConstraints = false
 
         iconView.symbolConfiguration = .init(pointSize: 14, weight: .regular)
@@ -85,6 +54,7 @@ final class EngineRowView: NSView {
 
         label.font = .preferredFont(forTextStyle: .body)
         label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(checkbox)
@@ -93,13 +63,14 @@ final class EngineRowView: NSView {
         addSubview(label)
 
         configureButton.title = String(localized: "Configure…")
-        configureButton.bezelStyle = .rounded
+        configureButton.idleFill = true
         configureButton.controlSize = .small
         configureButton.target = self
         configureButton.action = #selector(configureAITranslation)
         configureButton.setAccessibilityLabel(String(localized: "Configure AI Translation"))
         configureButton.translatesAutoresizingMaskIntoConstraints = false
         addSubview(configureButton)
+        labelToConfigureConstraint = label.trailingAnchor.constraint(lessThanOrEqualTo: configureButton.leadingAnchor, constant: -8)
 
         NSLayoutConstraint.activate([
             checkbox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
@@ -117,9 +88,11 @@ final class EngineRowView: NSView {
 
             label.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: configureButton.leadingAnchor, constant: -8),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
             configureButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             configureButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            configureButton.heightAnchor.constraint(equalToConstant: 26),
+            configureButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 80),
         ])
     }
 
@@ -138,6 +111,7 @@ final class EngineRowView: NSView {
         checkbox.setAccessibilityLabel(engine.displayName)
         checkbox.state = isEnabled ? .on : .off
         configureButton.isHidden = engine != .ai
+        labelToConfigureConstraint.isActive = engine == .ai
         // "At least one engine must stay on": when the checkbox represents the
         // only enabled engine, disable it so the user can't uncheck it. Rows
         // that are already off stay enabled so the user can turn them on.
@@ -176,17 +150,9 @@ final class EngineRowView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        // Thin divider hugging the bottom edge of every row except the last.
-        // Use the same translucent palette as the segmented control's
-        // dividers so the row separator blends with the box's vibrancy
-        // instead of asserting itself like the old separatorColor line did.
         guard !isLastRow else { return }
-        let line = NSRect(x: 12, y: 0, width: bounds.width - 24, height: 0.5)
-        let isDark = isDarkAppearance
-        let color = isDark
-            ? NSColor(white: 1, alpha: 0.10)
-            : NSColor(white: 0, alpha: 0.08)
-        color.setFill()
+        let line = NSRect(x: 12, y: 0, width: max(0, bounds.width - 24), height: 1 / (window?.backingScaleFactor ?? 1))
+        NSColor.separatorColor.setFill()
         line.fill()
     }
 }

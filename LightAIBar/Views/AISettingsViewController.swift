@@ -16,23 +16,23 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         settings = .shared
         super.init(coder: coder)
     }
-    private let profilePopup = NSPopUpButton()
-    private let presetPopup = NSPopUpButton()
+    private let profilePopup = CapsulePopUpButton(frame: .zero, pullsDown: false)
+    private let presetPopup = CapsulePopUpButton(frame: .zero, pullsDown: false)
     private let exactURL = NSButton(checkboxWithTitle: String(localized: "Use the URL exactly as entered"), target: nil, action: nil)
     private var credentialAddress: String?
     private let endpointField = NSTextField()
     private let endpointPreview = NSTextField(wrappingLabelWithString: "")
     private let modelField = NSTextField()
-    private let modelPopup = NSPopUpButton()
+    private let modelPopup = CapsulePopUpButton(frame: .zero, pullsDown: false)
     private let apiKeyField = NSSecureTextField()
     private let removeKeyButton = NSButton(checkboxWithTitle: String(localized: "Remove saved key"), target: nil, action: nil)
-    private let authPopup = NSPopUpButton()
+    private let authPopup = CapsulePopUpButton(frame: .zero, pullsDown: false)
     private let headersView = NSTextView()
     private let allowHTTPButton = NSButton(checkboxWithTitle: String(localized: "Allow plain HTTP for this service"), target: nil, action: nil)
     private let streamingButton = NSButton(checkboxWithTitle: String(localized: "Stream answers as they arrive"), target: nil, action: nil)
-    private let tokenLimitPopup = NSPopUpButton()
+    private let tokenLimitPopup = CapsulePopUpButton(frame: .zero, pullsDown: false)
     private let tokenLimitField = NSTextField()
-    private let systemRolePopup = NSPopUpButton()
+    private let systemRolePopup = CapsulePopUpButton(frame: .zero, pullsDown: false)
     private let timeoutField = NSTextField()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     private var testButton: NSButton!
@@ -83,7 +83,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
     }
 
     override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 650))
+        view = SettingsFormLayout.windowContent(size: NSSize(width: 560, height: 650))
         buildLayout()
     }
 
@@ -109,14 +109,18 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         let description = hint(String(localized: "Use an OpenAI-compatible Chat Completions service. Quick Chat uses the active profile. AI Translation can follow it or use a different profile."))
         profilePopup.target = self
         profilePopup.action = #selector(selectProfile)
-        let addProfile = NSButton(title: "+", target: self, action: #selector(addProfile))
-        let removeProfile = NSButton(title: "−", target: self, action: #selector(removeProfile))
+        let addProfile = SettingsFormLayout.button("+", target: self, action: #selector(addProfile))
+        let removeProfile = SettingsFormLayout.button("−", target: self, action: #selector(removeProfile))
         addProfile.setAccessibilityLabel(String(localized: "New AI profile"))
         removeProfile.setAccessibilityLabel(String(localized: "Delete this profile?"))
-        for button in [addProfile, removeProfile] { button.bezelStyle = .rounded }
         let profiles = NSStackView(views: [profilePopup, addProfile, removeProfile, presetPopup])
         profiles.orientation = .horizontal
         profiles.spacing = 6
+        for popup in [profilePopup, presetPopup, modelPopup] {
+            popup.cell?.lineBreakMode = .byTruncatingTail
+            popup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        profilePopup.setContentHuggingPriority(NSLayoutConstraint.Priority(200), for: .horizontal)
 
         exactURL.target = self
         exactURL.action = #selector(markDirty)
@@ -131,14 +135,14 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
             field.delegate = self
             field.font = .systemFont(ofSize: NSFont.systemFontSize)
             field.translatesAutoresizingMaskIntoConstraints = false
-            field.heightAnchor.constraint(equalToConstant: 26).isActive = true
+            field.heightAnchor.constraint(greaterThanOrEqualToConstant: 26).isActive = true
+            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             field.cell?.isScrollable = true
         }
         endpointPreview.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         endpointPreview.textColor = .secondaryLabelColor
         endpointPreview.maximumNumberOfLines = 2
         endpointPreview.translatesAutoresizingMaskIntoConstraints = false
-        endpointPreview.preferredMaxLayoutWidth = 500
         endpointField.target = self
         endpointField.action = #selector(endpointChanged)
         removeKeyButton.target = self
@@ -149,9 +153,8 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         modelPopup.target = self
         modelPopup.action = #selector(selectModel(_:))
         modelPopup.isHidden = true
-        modelsButton = NSButton(title: String(localized: "Fetch models"), target: self, action: #selector(fetchModels))
-        modelsButton.bezelStyle = .rounded
-        let modelRow = NSStackView(views: [modelField, modelsButton, modelPopup])
+        modelsButton = SettingsFormLayout.button(String(localized: "Fetch models"), target: self, action: #selector(fetchModels))
+        let modelRow = NSStackView(views: [SettingsFormLayout.input(modelField), modelsButton, modelPopup])
         modelRow.orientation = .horizontal
         modelRow.alignment = .centerY
         modelRow.spacing = 6
@@ -175,11 +178,16 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         headersView.textContainer?.widthTracksTextView = true
         headersScroll.documentView = headersView
         headersScroll.hasVerticalScroller = true
-        headersScroll.borderType = .bezelBorder
+        headersScroll.borderType = .noBorder
+        headersScroll.drawsBackground = false
+        headersScroll.scrollerStyle = .overlay
+        headersScroll.autohidesScrollers = true
+        headersView.drawsBackground = false
+        headersView.textContainerInset = NSSize(width: 2, height: 2)
         headersScroll.translatesAutoresizingMaskIntoConstraints = false
         headersScroll.heightAnchor.constraint(equalToConstant: 56).isActive = true
         let headersGroup = fieldGroup(title: String(localized: "Additional headers (one per line, Name: Value)"),
-                                      field: headersScroll)
+                                      field: SettingsFormLayout.input(headersScroll))
 
         allowHTTPButton.target = self
         allowHTTPButton.action = #selector(markDirty)
@@ -193,10 +201,11 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         tokenLimitPopup.target = self
         tokenLimitPopup.action = #selector(markDirty)
         tokenLimitField.placeholderString = String(localized: "Optional")
-        let tokenRow = NSStackView(views: [tokenLimitPopup, tokenLimitField])
+        let tokenInput = SettingsFormLayout.input(tokenLimitField)
+        let tokenRow = NSStackView(views: [tokenLimitPopup, tokenInput])
         tokenRow.orientation = .horizontal
         tokenRow.spacing = 8
-        tokenLimitField.widthAnchor.constraint(equalToConstant: 100).isActive = true
+        tokenInput.widthAnchor.constraint(equalToConstant: 100).isActive = true
 
         systemRolePopup.addItems(withTitles: ["system", "developer", String(localized: "Omit instructions")])
         systemRolePopup.item(at: 0)?.representedObject = AISystemRole.system.rawValue
@@ -217,87 +226,55 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         let statusLabel = self.statusLabel
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         statusLabel.maximumNumberOfLines = 3
-        statusLabel.preferredMaxLayoutWidth = 500
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        testButton = NSButton(title: String(localized: "Test Connection"), target: self, action: #selector(testConnection))
-        testButton.bezelStyle = .rounded
-        let saveButton = NSButton(title: String(localized: "Save"), target: self, action: #selector(saveSettings))
-        saveButton.bezelStyle = .rounded
+        testButton = SettingsFormLayout.button(String(localized: "Test Connection"), target: self, action: #selector(testConnection))
+        let saveButton = SettingsFormLayout.button(String(localized: "Save"), target: self, action: #selector(saveSettings), primary: true)
         saveButton.keyEquivalent = "\r"
-        let buttons = NSStackView(views: [testButton, saveButton])
+        let buttons = NSStackView(views: [NSView(), testButton, saveButton])
         buttons.orientation = .horizontal
         buttons.spacing = 8
 
-        let stack = NSStackView(views: [
-            description,
-            profiles,
-            endpointGroup,
-            exactURL,
+        let service = SettingsFormLayout.group([
+            description, profiles, endpointGroup, exactURL,
             fieldGroup(title: String(localized: "Model"), field: modelRow),
+        ])
+        let credentials = SettingsFormLayout.group([
             fieldGroup(title: String(localized: "API key"), field: apiKeyField, note: keyHint),
             removeKeyButton,
             fieldGroup(title: String(localized: "Authentication"), field: authPopup),
             headersGroup,
             allowHTTPButton,
+        ])
+        let options = SettingsFormLayout.group([
             streamingButton,
             fieldGroup(title: String(localized: "Output token limit"), field: tokenRow),
             advancedRow,
-
         ])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 11
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.translatesAutoresizingMaskIntoConstraints = false
+        let stack = SettingsFormLayout.column([service, credentials, options], spacing: 12)
+        let scroll = SettingsFormLayout.scrollForm(stack, inset: 16)
         view.addSubview(scroll)
-        let document = FlippedDocumentView()
-        document.translatesAutoresizingMaskIntoConstraints = false
-        scroll.documentView = document
-        document.addSubview(stack)
-        let footer = NSStackView(views: [statusLabel, buttons])
-        footer.orientation = .vertical
-        footer.alignment = .leading
-        footer.translatesAutoresizingMaskIntoConstraints = false
+        let footer = SettingsFormLayout.column([statusLabel, buttons], spacing: 4)
         view.addSubview(footer)
-        for child in stack.arrangedSubviews { child.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: view.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -8),
-            document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
-            stack.topAnchor.constraint(equalTo: document.topAnchor, constant: 16),
-            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -12),
-            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
             footer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
-            statusLabel.widthAnchor.constraint(equalTo: footer.widthAnchor),
-            modelField.widthAnchor.constraint(greaterThanOrEqualToConstant: 160),
             modelPopup.widthAnchor.constraint(lessThanOrEqualToConstant: 180),
-            profilePopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 220),
         ])
     }
 
     private func fieldGroup(title: String, field: NSView, note: NSView? = nil) -> NSView {
-        let label = NSTextField(labelWithString: title)
+        let label = NSTextField(wrappingLabelWithString: title)
         label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
-        var children: [NSView] = [label, field]
+        let input = field is NSTextField ? SettingsFormLayout.input(field) : field
+        var children: [NSView] = [label, input]
         if let note { children.append(note) }
-        let stack = NSStackView(views: children)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 4
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        field.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        if let note { note.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
-        return stack
+        return SettingsFormLayout.column(children, spacing: 4)
     }
 
     private func hint(_ text: String) -> NSTextField {
@@ -305,7 +282,6 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         label.textColor = .secondaryLabelColor
         label.maximumNumberOfLines = 0
-        label.preferredMaxLayoutWidth = 510
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }
@@ -743,8 +719,4 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         apiKeyField.stringValue = ""
         Self.windowController = nil
     }
-}
-
-private final class FlippedDocumentView: NSView {
-    override var isFlipped: Bool { true }
 }

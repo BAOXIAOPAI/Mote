@@ -1,23 +1,8 @@
 import AppKit
 import Combine
 
-/// Engine list section of the Settings tab: a footnote introducing the list,
-/// then a translucent box that hosts the engine rows. The list uses a custom
-/// in-place mouse-tracking reorder (not NSTableView's built-in
-/// NSDraggingSession) so the dragged row is locked to the vertical axis and
-/// stays inside the popover instead of floating freely across the screen.
-///
-/// Layout:
-/// ```
-/// Translations try enabled engines top-to-bottom; drag to reorder.
-/// ┌──────────────────────────────┐
-/// │ ☑ ⠿ 🍎 Apple                 │
-/// │ ☐ ⠿ G  Google                │
-/// │                              │  ← empty area when rows don't fill
-/// └──────────────────────────────┘
-/// ```
+/// Engine rows use frame-based vertical drag tracking inside a content-sized group.
 final class EngineSettingsViewController: NSViewController {
-    private var priorityBox: NSView!
     private var listView: FlippedListContainer!
     private var listHeightConstraint: NSLayoutConstraint!
     private var rowViews: [EngineRowView] = []
@@ -66,14 +51,9 @@ final class EngineSettingsViewController: NSViewController {
 
         NSLayoutConstraint.activate([
             hint.topAnchor.constraint(equalTo: view.topAnchor),
-            hint.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            hint.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-
-            // Pin the box flush to the hint's baseline-trimmed bottom so the
-            // annotation reads as a caption attached to the list rather than
-            // a paragraph floating above it. The hint label already carries
-            // its own descender padding, which gives the gap visual room.
-            box.topAnchor.constraint(equalTo: hint.bottomAnchor),
+            hint.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
+            hint.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
+            box.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: 6),
             box.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             box.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             box.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -84,7 +64,7 @@ final class EngineSettingsViewController: NSViewController {
         listView = FlippedListContainer()
         listView.translatesAutoresizingMaskIntoConstraints = false
 
-        priorityBox = EngineListBoxView()
+        let priorityBox = SurfaceCardView(radius: 16)
         priorityBox.translatesAutoresizingMaskIntoConstraints = false
         priorityBox.addSubview(listView)
 
@@ -94,22 +74,16 @@ final class EngineSettingsViewController: NSViewController {
             listView.topAnchor.constraint(equalTo: priorityBox.topAnchor, constant: listInset),
             listView.leadingAnchor.constraint(equalTo: priorityBox.leadingAnchor),
             listView.trailingAnchor.constraint(equalTo: priorityBox.trailingAnchor),
-            listView.bottomAnchor.constraint(lessThanOrEqualTo: priorityBox.bottomAnchor, constant: -listInset),
+            listView.bottomAnchor.constraint(equalTo: priorityBox.bottomAnchor, constant: -listInset),
             listHeightConstraint,
         ])
         return priorityBox
     }
 
     private func makeHintLabel() -> NSView {
-        let label = NSTextField(labelWithString: String(localized: "Translations try enabled engines top-to-bottom; drag to reorder."))
+        let label = NSTextField(wrappingLabelWithString: String(localized: "Translations try enabled engines top-to-bottom; drag to reorder."))
         label.font = .preferredFont(forTextStyle: .footnote)
-        // Tertiary (not secondary) so the line reads as an inline annotation
-        // for the list below — quieter than form labels like 请求超时, which
-        // sit at the default body color.
-        label.textColor = .tertiaryLabelColor
-        label.lineBreakMode = .byWordWrapping
-        label.maximumNumberOfLines = 0
-        label.preferredMaxLayoutWidth = 280
+        label.textColor = .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }
@@ -148,6 +122,7 @@ final class EngineSettingsViewController: NSViewController {
 
         for engine in settings.engineList {
             let row = EngineRowView()
+            row.autoresizingMask = [.width]
             let isEnabled = settings.isEnabled(engine)
             let canUncheck = settings.enabledEngines.count > 1
             row.configure(

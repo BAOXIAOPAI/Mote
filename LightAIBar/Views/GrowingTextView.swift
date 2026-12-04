@@ -51,6 +51,9 @@ final class GrowingTextView: NSView {
         let label = NonInteractiveLabel(labelWithString: "")
         label.textColor = .tertiaryLabelColor
         label.font = .preferredFont(forTextStyle: .body)
+        label.lineBreakMode = .byTruncatingTail
+        label.maximumNumberOfLines = 1
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.isBezeled = false
         label.isEditable = false
         label.isSelectable = false
@@ -118,6 +121,7 @@ final class GrowingTextView: NSView {
 
             placeholderLabel.topAnchor.constraint(equalTo: topAnchor, constant: textContainerInset.height),
             placeholderLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: textContainerInset.width + 4),
+            placeholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -(textContainerInset.width + 4)),
         ])
     }
 
