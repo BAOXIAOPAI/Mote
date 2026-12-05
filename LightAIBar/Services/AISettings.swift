@@ -314,6 +314,11 @@ final class AISettings {
 
     private let defaults: UserDefaults
     private let keychain: any AICredentialStore
+    // 仅驻留 MainActor 内存；区分未读取与已读取但不存在，init 不访问钥匙串。
+    private enum CachedCredential {
+        case loaded(String?)
+    }
+    private var credentialCache: [String: CachedCredential] = [:]
     private let legacyKeychainAccount = "ai-naming-api-key"
     private var legacyKeychainProfileID: UUID?
 
@@ -362,7 +367,7 @@ final class AISettings {
             throw AIServiceError.missingConfiguration
         }
         let account = try keychainAccount(for: address, profileID: profileID)
-        if keychainAccounts(profileID: profileID).contains(account), let stored = try keychain.readAPIKey(account: account) {
+        if keychainAccounts(profileID: profileID).contains(account), let stored = try readCredential(account: account) {
             if stored.hasPrefix(Credentials.prefix) {
                 return try JSONDecoder().decode(Credentials.self, from: Data(stored.dropFirst(Credentials.prefix.count).utf8))
             }
@@ -370,7 +375,7 @@ final class AISettings {
         }
         let original = try? keychainAccount(for: profile.baseURL, profileID: profileID)
         guard original == account else { return Credentials() }
-        let key = profileID == legacyKeychainProfileID ? try keychain.readAPIKey(account: legacyKeychainAccount) : nil
+        let key = profileID == legacyKeychainProfileID ? try readCredential(account: legacyKeychainAccount) : nil
         return Credentials(key: key ?? "", headers: profile.customHeaders)
     }
 
@@ -404,15 +409,15 @@ final class AISettings {
         // Preserve both the legacy key and its headers at the original origin.
         // Do not touch Keychain during initialization or change its service name.
         if profileID == legacyKeychainProfileID {
-            let oldKey = try keychain.readAPIKey(account: legacyKeychainAccount)
+            let oldKey = try readCredential(account: legacyKeychainAccount)
             let oldValues = Credentials(key: oldKey ?? "", headers: existingProfile.customHeaders)
             if oldKey != nil || !oldValues.headers.isEmpty {
                 let oldAccount = try keychainAccount(for: existingProfile.baseURL, profileID: profileID)
                 let data = try JSONEncoder().encode(oldValues)
-                try keychain.storeAPIKey(Credentials.prefix + String(decoding: data, as: UTF8.self), account: oldAccount)
+                try storeCredential(Credentials.prefix + String(decoding: data, as: UTF8.self), account: oldAccount)
                 recordKeychainAccount(oldAccount, profileID: profileID, isStored: true)
             }
-            if oldKey != nil { try keychain.deleteAPIKey(account: legacyKeychainAccount) }
+            if oldKey != nil { try deleteCredential(account: legacyKeychainAccount) }
             legacyKeychainProfileID = nil
             defaults.removeObject(forKey: Keys.legacyKeychainProfile)
         }
@@ -420,7 +425,7 @@ final class AISettings {
         let stored = !key.isEmpty || !values.headers.isEmpty
         let data = try JSONEncoder().encode(values)
         if stored || keychainAccounts(profileID: profileID).contains(newAccount) {
-            try keychain.storeAPIKey(stored ? Credentials.prefix + String(decoding: data, as: UTF8.self) : "", account: newAccount)
+            try storeCredential(stored ? Credentials.prefix + String(decoding: data, as: UTF8.self) : "", account: newAccount)
             recordKeychainAccount(newAccount, profileID: profileID, isStored: stored)
         }
         var profile = AIProviderProfile(id: profileID, name: existingProfile.name, configuration: configuration)
@@ -457,10 +462,10 @@ final class AISettings {
     func deleteProfile(_ id: UUID) throws {
         guard profiles.count > 1, profiles.contains(where: { $0.id == id }) else { return }
         for account in keychainAccounts(profileID: id) {
-            try keychain.deleteAPIKey(account: account)
+            try deleteCredential(account: account)
         }
         if id == legacyKeychainProfileID {
-            try keychain.deleteAPIKey(account: legacyKeychainAccount)
+            try deleteCredential(account: legacyKeychainAccount)
             legacyKeychainProfileID = nil
             defaults.removeObject(forKey: Keys.legacyKeychainProfile)
         }
@@ -470,6 +475,27 @@ final class AISettings {
         persistProfiles()
         defaults.set(activeProfileID.uuidString, forKey: Keys.activeProfile)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
+    }
+
+    private func readCredential(account: String) throws -> String? {
+        if case .loaded(let value) = credentialCache[account] { return value }
+        let value = try keychain.readAPIKey(account: account)
+        // 仅缓存成功读取（包括 nil）；拒绝授权等读取错误仍可重试。
+        credentialCache[account] = .loaded(value)
+        return value
+    }
+
+    private func storeCredential(_ value: String, account: String) throws {
+        // 写入失败时也不保留可能已失效的值；成功后无需再次读取钥匙串。
+        credentialCache.removeValue(forKey: account)
+        try keychain.storeAPIKey(value, account: account)
+        credentialCache[account] = .loaded(value.isEmpty ? nil : value)
+    }
+
+    private func deleteCredential(account: String) throws {
+        credentialCache.removeValue(forKey: account)
+        try keychain.deleteAPIKey(account: account)
+        credentialCache[account] = .loaded(nil)
     }
 
     private func loadProfiles() {

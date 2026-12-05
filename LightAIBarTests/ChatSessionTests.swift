@@ -527,12 +527,15 @@ struct AISettingsProfileTests {
         #expect(try settings.credentials(for: " \nhttps://EXAMPLE.com:443/other \t").key == "key")
         let account = "ai-naming-api-key@\(settings.activeProfileID.uuidString):https://example.com"
         keychain.items[account] = AISettings.Credentials.prefix + "{broken"
-        try settings.save(configuration: config, apiKeyUpdate: "replacement")
-        #expect(try settings.configuration().apiKey == "replacement")
-        try settings.save(configuration: config, apiKeyUpdate: nil)
-        #expect(try settings.configuration().apiKey == "replacement")
-        try settings.save(configuration: config, apiKeyUpdate: "")
-        #expect(try settings.credentials(for: config.baseURL).key.isEmpty)
+        // 模拟下次运行读取损坏数据，不让本次运行的健康缓存遮蔽测试。
+        let restored = AISettings(defaults: defaults, keychain: keychain)
+        #expect(throws: DecodingError.self) { try restored.configuration() }
+        try restored.save(configuration: config, apiKeyUpdate: "replacement")
+        #expect(try restored.configuration().apiKey == "replacement")
+        try restored.save(configuration: config, apiKeyUpdate: nil)
+        #expect(try restored.configuration().apiKey == "replacement")
+        try restored.save(configuration: config, apiKeyUpdate: "")
+        #expect(try restored.credentials(for: config.baseURL).key.isEmpty)
     }
 
     @Test func validatesTheActualKeyUpdateAndReportsSpecificLimitErrorsBeforeWriting() throws {
@@ -706,14 +709,15 @@ struct AISettingsProfileTests {
                 let defaults = UserDefaults(suiteName: domain)!
                 defer { defaults.removePersistentDomain(forName: domain) }
                 let keychain = MemoryCredentials()
-                let settings = AISettings(defaults: defaults, keychain: keychain)
+                let initial = AISettings(defaults: defaults, keychain: keychain)
                 let address = "https://example.com/v1"
-                try settings.save(configuration: AIConfiguration(baseURL: address, model: "m", apiKey: "original",
-                                                                 customHeaders: ["X-Tenant": "keep-header"]), apiKeyUpdate: "original")
+                try initial.save(configuration: AIConfiguration(baseURL: address, model: "m", apiKey: "original",
+                                                                customHeaders: ["X-Tenant": "keep-header"]), apiKeyUpdate: "original")
                 if corrupt {
-                    let account = "ai-naming-api-key@\(settings.activeProfileID.uuidString):https://example.com"
+                    let account = "ai-naming-api-key@\(initial.activeProfileID.uuidString):https://example.com"
                     keychain.items[account] = AISettings.Credentials.prefix + "{broken"
                 }
+                let settings = AISettings(defaults: defaults, keychain: keychain)
                 let controller = AISettingsViewController(settings: settings)
                 let controls = descendants(controller.view)
                 if remove {
@@ -747,15 +751,195 @@ private final class MemoryCredentials: AICredentialStore {
     var items: [String: String] = [:]
     var reads: [String] = []
     var failedWrites: Set<String> = []
-    func readAPIKey(account: String) -> String? {
+    var failedReads: Set<String> = []
+    var failedDeletes: Set<String> = []
+    func readAPIKey(account: String) throws -> String? {
         reads.append(account)
+        if failedReads.contains(account) { throw AISettingsError.keychainReadFailed }
         return items[account]
     }
     func storeAPIKey(_ value: String, account: String) throws {
         if failedWrites.contains(account) { throw AISettingsError.keychainWriteFailed }
         items[account] = value.isEmpty ? nil : value
     }
-    func deleteAPIKey(account: String) { items[account] = nil }
+    func deleteAPIKey(account: String) throws {
+        if failedDeletes.contains(account) { throw AISettingsError.keychainWriteFailed }
+        items[account] = nil
+    }
+}
+
+@Suite(.serialized)
+@MainActor
+struct AISettingsCredentialCacheTests {
+    @MainActor
+    private struct Fixture {
+        let domain = "AISettingsCredentialCacheTests.\(UUID())"
+        let defaults: UserDefaults
+        let keychain = MemoryCredentials()
+        let settings: AISettings
+        let configuration = AIConfiguration(baseURL: "https://example.com/v1", model: "m", apiKey: "",
+                                            authentication: .none, customHeaders: ["X-Tenant": "tenant"])
+        var account: String { "ai-naming-api-key@\(settings.activeProfileID.uuidString):https://example.com" }
+
+        init() throws {
+            defaults = UserDefaults(suiteName: domain)!
+            let initial = AISettings(defaults: defaults, keychain: keychain)
+            try initial.save(configuration: configuration, apiKeyUpdate: "original")
+            settings = AISettings(defaults: defaults, keychain: keychain)
+        }
+
+        func cleanUp() { defaults.removePersistentDomain(forName: domain) }
+    }
+
+    @Test func initializationIsLazyAndChatSettingsAndTranslationShareOneRead() throws {
+        let f = try Fixture()
+        defer { f.cleanUp() }
+        let snapshot = AITranslationEngine.ProfileSnapshot(settings: f.settings, pinnedID: nil)
+        #expect(f.keychain.reads.isEmpty)
+        for _ in 0..<5 {
+            #expect(try f.settings.configuration().apiKey == "original")
+            let credentials = try f.settings.credentials(for: " https://EXAMPLE.com:443/another-path ")
+            #expect(credentials.key == "original")
+            #expect(credentials.headers == f.configuration.customHeaders)
+            #expect(try snapshot.resolve(in: f.settings).apiKey == "original")
+        }
+        #expect(f.keychain.reads == [f.account])
+        let relaunched = AISettings(defaults: f.defaults, keychain: f.keychain)
+        #expect(f.keychain.reads == [f.account])
+        #expect(try relaunched.configuration().apiKey == "original")
+        #expect(f.keychain.reads == [f.account, f.account])
+    }
+
+    @Test func missingCredentialIsCachedAndSaveReplacesTheMissingEntry() throws {
+        let f = try Fixture()
+        defer { f.cleanUp() }
+        f.keychain.items[f.account] = nil
+        for _ in 0..<3 { #expect(try f.settings.configuration().apiKey.isEmpty) }
+        #expect(f.keychain.reads == [f.account])
+        try f.settings.save(configuration: f.configuration, apiKeyUpdate: "new-key")
+        #expect(try f.settings.configuration().apiKey == "new-key")
+        #expect(f.keychain.reads == [f.account])
+    }
+
+    @Test func saveRefreshesKeyAndHeadersAndRemovalClearsCachedSecrets() throws {
+        let f = try Fixture()
+        defer { f.cleanUp() }
+        #expect(try f.settings.configuration().apiKey == "original")
+        var edited = f.configuration
+        edited.customHeaders = ["X-Tenant": "updated"]
+        try f.settings.save(configuration: edited, apiKeyUpdate: " replacement ")
+        #expect(try f.settings.configuration().apiKey == "replacement")
+        #expect(try f.settings.configuration().customHeaders == edited.customHeaders)
+        try f.settings.save(configuration: edited, apiKeyUpdate: nil)
+        #expect(try f.settings.configuration().apiKey == "replacement")
+        edited.customHeaders = [:]
+        try f.settings.save(configuration: edited, apiKeyUpdate: "")
+        #expect(try f.settings.configuration().apiKey.isEmpty)
+        #expect(try f.settings.configuration().customHeaders.isEmpty)
+        #expect(f.keychain.items[f.account] == nil)
+        #expect(f.keychain.reads == [f.account])
+    }
+
+    @Test func cachesAreIsolatedByProfileAndOriginAndDeletionKeepsOtherProfilesUsable() throws {
+        let f = try Fixture()
+        defer { f.cleanUp() }
+        let firstID = f.settings.activeProfileID
+        #expect(try f.settings.configuration().apiKey == "original")
+        let secondOrigin = AIConfiguration(baseURL: "https://second.example/v1", model: "m", apiKey: "")
+        try f.settings.save(configuration: secondOrigin, apiKeyUpdate: "second-origin")
+        #expect(try f.settings.credentials(for: f.configuration.baseURL).key == "original")
+        #expect(try f.settings.configuration().apiKey == "second-origin")
+        let secondID = f.settings.addProfile(name: "Second")
+        try f.settings.save(configuration: f.configuration, apiKeyUpdate: "second-profile")
+        f.settings.activateProfile(firstID)
+        #expect(try f.settings.configuration().apiKey == "second-origin")
+        try f.settings.deleteProfile(firstID)
+        #expect(f.settings.activeProfileID == secondID)
+        #expect(try f.settings.configuration().apiKey == "second-profile")
+        #expect(throws: AIServiceError.missingConfiguration) {
+            try f.settings.credentials(for: f.configuration.baseURL, profileID: firstID)
+        }
+        #expect(f.keychain.items.count == 1)
+        #expect(f.keychain.reads.count == 1)
+    }
+
+    @Test func readAndWriteFailuresDoNotCacheErrorsOrUncommittedValues() throws {
+        let f = try Fixture()
+        defer { f.cleanUp() }
+        f.keychain.failedReads.insert(f.account)
+        #expect(throws: AISettingsError.self) { try f.settings.configuration() }
+        f.keychain.failedReads.remove(f.account)
+        #expect(try f.settings.configuration().apiKey == "original")
+        #expect(f.keychain.reads == [f.account, f.account])
+        f.keychain.failedWrites.insert(f.account)
+        #expect(throws: AISettingsError.self) {
+            try f.settings.save(configuration: f.configuration, apiKeyUpdate: "not-saved")
+        }
+        for _ in 0..<3 { #expect(try f.settings.configuration().apiKey == "original") }
+        #expect(f.keychain.reads == [f.account, f.account, f.account])
+    }
+
+    @Test func partialProfileDeletionDoesNotServeDeletedCachedCredentials() throws {
+        let f = try Fixture()
+        defer { f.cleanUp() }
+        let id = f.settings.activeProfileID
+        let firstAccount = f.account
+        #expect(try f.settings.configuration().apiKey == "original")
+        let secondOrigin = AIConfiguration(baseURL: "https://second.example/v1", model: "m", apiKey: "")
+        try f.settings.save(configuration: secondOrigin, apiKeyUpdate: "second-origin")
+        let secondAccount = "ai-naming-api-key@\(id.uuidString):https://second.example"
+        _ = f.settings.addProfile(name: "Keep")
+        f.keychain.failedDeletes.insert(secondAccount)
+        #expect(throws: AISettingsError.self) { try f.settings.deleteProfile(id) }
+        #expect(f.keychain.items[firstAccount] == nil)
+        #expect(try f.settings.credentials(for: f.configuration.baseURL, profileID: id).key.isEmpty)
+        #expect(try f.settings.configuration(profileID: id).apiKey == "second-origin")
+        #expect(f.keychain.reads == [firstAccount, secondAccount])
+        f.keychain.failedDeletes.remove(secondAccount)
+        try f.settings.deleteProfile(id)
+        #expect(f.keychain.items.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func corruptCredentialCanBeReplacedOrRemovedWithoutAnotherRead(remove: Bool) throws {
+        let f = try Fixture()
+        defer { f.cleanUp() }
+        f.keychain.items[f.account] = AISettings.Credentials.prefix + "{broken"
+        for _ in 0..<2 { #expect(throws: DecodingError.self) { try f.settings.configuration() } }
+        #expect(f.keychain.reads == [f.account])
+        var edited = f.configuration
+        edited.customHeaders = [:]
+        try f.settings.save(configuration: edited, apiKeyUpdate: remove ? "" : "repaired")
+        #expect(try f.settings.configuration().apiKey == (remove ? "" : "repaired"))
+        #expect(try f.settings.configuration().customHeaders.isEmpty)
+        #expect(f.keychain.reads == [f.account])
+    }
+
+    @Test(arguments: [false, true])
+    func legacyReadsIncludingMissingKeysAreCachedAndMigrationRefreshesBothOrigins(hasKey: Bool) throws {
+        let domain = "AISettingsCredentialCacheTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set("https://legacy.example/v1", forKey: "aiNaming.baseURL")
+        defaults.set("m", forKey: "aiNaming.model")
+        defaults.set("none", forKey: "aiNaming.authentication")
+        defaults.set("X-Tenant: legacy-header", forKey: "aiNaming.customHeaders")
+        let keychain = MemoryCredentials()
+        keychain.items["ai-naming-api-key"] = hasKey ? "legacy-key" : nil
+        let settings = AISettings(defaults: defaults, keychain: keychain)
+        #expect(keychain.reads.isEmpty)
+        for _ in 0..<3 {
+            #expect(try settings.configuration().apiKey == (hasKey ? "legacy-key" : ""))
+        }
+        let edited = AIConfiguration(baseURL: "https://new.example/v1", model: "m", apiKey: "")
+        try settings.save(configuration: edited, apiKeyUpdate: "new-key")
+        #expect(try settings.configuration().apiKey == "new-key")
+        let old = try settings.credentials(for: "https://legacy.example/other")
+        #expect(old.key == (hasKey ? "legacy-key" : ""))
+        #expect(old.headers == ["X-Tenant": "legacy-header"])
+        #expect(keychain.items["ai-naming-api-key"] == nil)
+        #expect(keychain.reads == ["ai-naming-api-key"])
+    }
 }
 
 @MainActor
