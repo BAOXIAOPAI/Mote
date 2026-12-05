@@ -126,7 +126,7 @@ extension ChatConversationTests {
             .init(role: "assistant", content: first, reasoningContent: "quiet thought"),
             .init(role: "user", content: "next"),
             .init(role: "assistant", content: second),
-        ]), into: storage)
+        ], reasoningDisplayMode: .shown), into: storage)
         #expect(changed)
         let firstIndex = (storage.string as NSString).range(of: "let same = 1").location
         let secondIndex = (storage.string as NSString).range(of: "let same = 2").location
@@ -143,6 +143,90 @@ extension ChatConversationTests {
         #expect((storage.attribute(.foregroundColor, at: reasoningIndex, effectiveRange: nil) as? NSColor)?.isEqual(NSColor.secondaryLabelColor) == true)
         #expect(view.copyMenuItems(at: -1).isEmpty)
         #expect(view.copyMenuItems(at: storage.length).isEmpty)
+    }
+
+    @Test func unsupportedAttachmentPasteFileURLsAndPickerActionsAreBlocked() async throws {
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        var config = try fixture.settings.configuration()
+        config.supportsImages = false
+        config.supportsFiles = false
+        try fixture.settings.save(configuration: config, apiKeyUpdate: nil)
+        let chat = fixture.controller()
+        let input = try #require(uiDescendants(chat.view).compactMap { $0 as? ChatInputTextView }.first)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setData(try uiPNG(), forType: .png)
+        #expect(input.readSelection(from: board, type: .png)) // 吞掉，不回落到原生富文本粘贴。
+        #expect(fixture.session.error == AIServiceError.imagesUnsupported.localizedDescription)
+        let image = fixture.directory.appendingPathComponent("test.png")
+        try uiPNG().write(to: image)
+        board.clearContents()
+        board.writeObjects([image as NSURL])
+        #expect(chat.receiveAttachments(from: board))
+        #expect(fixture.session.error == AIServiceError.imagesUnsupported.localizedDescription)
+        let file = fixture.directory.appendingPathComponent("notes.txt")
+        try Data("file".utf8).write(to: file)
+        board.clearContents()
+        board.writeObjects([file as NSURL])
+        #expect(input.readSelection(from: board, type: .fileURL))
+        #expect(fixture.session.error == AIServiceError.filesUnsupported.localizedDescription)
+        chat.importFiles([image, file])
+        _ = chat.perform(NSSelectorFromString("chooseImages"))
+        #expect(fixture.session.error == AIServiceError.imagesUnsupported.localizedDescription)
+        _ = chat.perform(NSSelectorFromString("chooseFiles"))
+        #expect(fixture.session.error == AIServiceError.filesUnsupported.localizedDescription)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(fixture.session.attachments.isEmpty)
+        #expect(input.string.isEmpty)
+        // 图片与文件能力独立：关闭图片仍然允许普通文件。
+        config.supportsFiles = true
+        try fixture.settings.save(configuration: config, apiKeyUpdate: nil)
+        chat.importFiles([file])
+        try await waitForChatUI { fixture.session.attachments.count == 1 }
+        #expect(fixture.session.attachments.first?.type == .text)
+        config.supportsFiles = false
+        try fixture.settings.save(configuration: config, apiKeyUpdate: nil)
+        #expect(chat.handleSubmitShortcut())
+        #expect(!fixture.session.isSending)
+        #expect(fixture.session.error == AIServiceError.filesUnsupported.localizedDescription)
+        #expect(fixture.session.attachments.count == 1)
+    }
+
+    @Test func streamingHiddenReasoningShowsOnlyStatusThenScrollsToTheCompleteAnswer() async throws {
+        let (stream, continuation) = AsyncThrowingStream<ChatStreamEvent, Error>.makeStream()
+        defer { continuation.finish() }
+        let fixture = try ChatUIFixture(stream: { _, _ in stream })
+        defer { fixture.close() }
+        var config = try fixture.settings.configuration()
+        config.reasoningDisplayMode = .hidden
+        try fixture.settings.save(configuration: config, apiKeyUpdate: nil)
+        let chat = fixture.controller()
+        let main = MainContentViewController(chatController: chat)
+        let panel = StatusBarPopoverPanel(contentViewController: main)
+        defer { panel.close() }
+        panel.setPreferredContentSize(main.preferredContentSize)
+        let transcript = try #require(uiDescendants(chat.view).compactMap { $0 as? ChatTranscriptTextView }.first)
+        fixture.session.draft = "question"
+        #expect(chat.handleSubmitShortcut())
+        continuation.yield(.reasoningDelta(String(repeating: "private-thought\n", count: 1000)))
+        try await waitForChatUI { transcript.string.contains(String(localized: "Thinking…")) }
+        #expect(!transcript.string.contains("private-thought"))
+        let answer = String(repeating: "正文 abc 😀\n", count: 80) + "最后一行完整显示 🧪"
+        continuation.yield(.delta(answer))
+        try await waitForChatUI { transcript.string.contains("最后一行完整显示") }
+        let scroll = try #require(transcript.enclosingScrollView)
+        #expect(abs(scroll.contentView.bounds.maxY - transcript.frame.height) < 1)
+        continuation.yield(.finished(reason: "stop"))
+        continuation.finish()
+        try await waitForChatUI { !fixture.session.isSending && fixture.session.messages.count == 2 }
+        try await waitForChatUI { !transcript.string.contains(String(localized: "Thinking…")) }
+        #expect(!transcript.string.contains("private-thought"))
+        #expect(abs(scroll.contentView.bounds.maxY - transcript.frame.height) < 1)
+        let layout = try #require(transcript.layoutManager)
+        let container = try #require(transcript.textContainer)
+        layout.ensureLayout(for: container)
+        #expect(transcript.frame.height - layout.usedRect(for: container).maxY - transcript.textContainerOrigin.y >= 12)
     }
 
     @Test func chatExpansionIsRememberedAndDoesNotWidenOtherTabs() async throws {
@@ -267,7 +351,7 @@ extension ChatConversationTests {
         try await waitForChatUI { transcript.string.contains("replacement-in-progress") }
         #expect(transcript.string.components(separatedBy: "unique-question").count == 2)
         #expect(!transcript.string.contains("original-answer"))
-        #expect(transcript.string.contains("streamed-thought"))
+        #expect(!transcript.string.contains("streamed-thought"))
         fixture.session.stop()
         try await waitForChatUI { transcript.string.contains("original-answer") }
         #expect(!transcript.string.contains("replacement-in-progress"))

@@ -3,6 +3,7 @@ import AppKit
 /// Keep ordinary text/IME handling native, intercepting only image and file input.
 final class ChatInputTextView: NSTextView {
     var onAttachmentPaste: ((NSPasteboard) -> Bool)?
+    var canAcceptAttachment: ((NSPasteboard) -> Bool)?
     var placeholder = "" {
         didSet { needsDisplay = true }
     }
@@ -56,23 +57,28 @@ final class ChatInputTextView: NSTextView {
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        if acceptsAttachments(sender) { return .copy }
+        if hasAttachmentTransfer(sender) { return acceptsAttachments(sender) ? .copy : [] }
         return super.draggingEntered(sender)
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        if acceptsAttachments(sender) { return .copy }
+        if hasAttachmentTransfer(sender) { return acceptsAttachments(sender) ? .copy : [] }
         return super.draggingUpdated(sender)
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         guard isEditable else { return false }
-        if onAttachmentPaste?(sender.draggingPasteboard) == true { return true }
+        if hasAttachmentTransfer(sender) { return onAttachmentPaste?(sender.draggingPasteboard) ?? false }
         return super.performDragOperation(sender)
     }
 
+    private func hasAttachmentTransfer(_ sender: any NSDraggingInfo) -> Bool {
+        sender.draggingPasteboard.availableType(from: Self.attachmentTypes) != nil
+    }
+
     private func acceptsAttachments(_ sender: any NSDraggingInfo) -> Bool {
-        isEditable && sender.draggingPasteboard.availableType(from: Self.attachmentTypes) != nil
+        isEditable && hasAttachmentTransfer(sender)
+            && (canAcceptAttachment?(sender.draggingPasteboard) ?? true)
     }
 }
 

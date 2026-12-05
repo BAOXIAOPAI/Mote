@@ -45,7 +45,7 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
     for name in ['CLANG_MODULE_CACHE_PATH','SWIFTPM_MODULECACHE_OVERRIDE']:
         environment[name]=str(WORK/'module-cache')
     command=['swift','test' if args.test else 'build','--package-path',WORK,'--disable-sandbox','--cache-path',WORK/'cache']
-    if args.test: command+=['--disable-xctest']
+    if args.test: command+=['--disable-xctest','--no-parallel']
     developer=subprocess.check_output(['xcode-select','-p'],text=True).strip()
     if 'CommandLineTools' in developer:
         plugins=pathlib.Path('/Applications/Swift Playground.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins')
@@ -90,6 +90,7 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
         for icon in (ROOT/'LightAIBar/Assets.xcassets/AppIcon.appiconset').glob('*.png'):
             shutil.copy2(icon,iconset/icon.name)
         run(['iconutil','-c','icns',iconset,'-o',resources/'LightAIBar.icns'])
+        shutil.copy2(ROOT/'Design/Icon/MenuBarIcon.pdf',resources/'MenuBarIcon.pdf')
         (contents/'Info.plist').write_bytes(plistlib.dumps(info))
         for catalog_name in ['Localizable', 'InfoPlist']:
             catalog=json.loads((ROOT/f'LightAIBar/{catalog_name}.xcstrings').read_text())

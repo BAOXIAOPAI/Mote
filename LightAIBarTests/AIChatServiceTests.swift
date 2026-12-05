@@ -499,6 +499,93 @@ struct AIChatServiceTests {
         try await waitForProtocol { ChatEndpointURLProtocol.stoppedCount > 0 }
     }
 
+    @Test func unsolicitedToolCallsReturnAnExplicitNoticeWithoutAdvertisingOrExecutingTools() async throws {
+        let notice = String(localized: "The model requested a tool call, but tools are disabled for this profile. No tool was executed. Enable tool calls in AI settings or choose another model.")
+        for wire in [toolCompletion(name: "delete_file"), #"{"choices":[{"message":{"content":null},"finish_reason":"tool_calls"}]}"#,
+                     "data: " + #"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"one","function":{"name":"delete_file","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"# + "\n\n"] {
+            ChatEndpointURLProtocol.configure(body: wire)
+            #expect(try await streamChat() == [.delta(notice), .finished(reason: "stop")])
+            let body = try #require(ChatEndpointURLProtocol.capturedRequest?.httpBody)
+            let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            #expect(json["tools"] == nil)
+            #expect(json["tool_choice"] == nil)
+        }
+    }
+
+    @Test func localClockToolClosesJSONAndFragmentedSSELoopsWithMatchingCallIDs() async throws {
+        let sse = """
+        data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-one","function":{"name":"get_current_","arguments":"{"}}]}}]}
+
+        data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"time","arguments":"}"}}]},"finish_reason":"tool_calls"}]}
+
+        """
+        for first in [toolCompletion(name: "get_current_time"), sse] {
+            ChatEndpointURLProtocol.reset()
+            ChatEndpointURLProtocol.configureResponses([first, completion(content: "Clock result received")])
+            var config = configuration()
+            config.supportsTools = true
+            #expect(try await streamChat(configuration: config) == [.delta("Clock result received"), .finished(reason: "stop")])
+            let requests = ChatEndpointURLProtocol.capturedRequests
+            #expect(requests.count == 2)
+            let requestBody = try #require(requests.last?.httpBody)
+            let second = try #require(JSONSerialization.jsonObject(with: requestBody) as? [String: Any])
+            let tools = try #require(second["tools"] as? [[String: Any]])
+            #expect((tools.first?["function"] as? [String: Any])?["name"] as? String == "get_current_time")
+            let messages = try #require(second["messages"] as? [[String: Any]])
+            let assistant = messages[messages.count - 2]
+            let calls = try #require(assistant["tool_calls"] as? [[String: Any]])
+            #expect(assistant["role"] as? String == "assistant")
+            #expect(calls.first?["id"] as? String == "call-one")
+            let result = try #require(messages.last)
+            #expect(result["role"] as? String == "tool")
+            #expect(result["tool_call_id"] as? String == "call-one")
+            let payload = try #require(result["content"] as? String)
+            let time = try #require((JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: String])?["utc_time"])
+            #expect((try? Date(time, strategy: .iso8601)) != nil)
+        }
+    }
+
+    @Test func unsupportedToolsAndInvalidClockArgumentsAreRejectedAndLoopsAreBounded() async throws {
+        var config = configuration()
+        config.supportsTools = true
+        for name in ["run_shell", "get_current_time"] {
+            ChatEndpointURLProtocol.reset()
+            ChatEndpointURLProtocol.configureResponses([toolCompletion(name: name, arguments: #"{"command":"do not execute"}"#), completion(content: "No action taken")])
+            #expect(try await streamChat(configuration: config) == [.delta("No action taken"), .finished(reason: "stop")])
+            let body = try #require(ChatEndpointURLProtocol.capturedRequest?.httpBody)
+            let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let messages = try #require(json["messages"] as? [[String: Any]])
+            let result = try #require(messages.last?["content"] as? String)
+            #expect(result.contains(name == "run_shell" ? "unsupported_tool" : "invalid_arguments"))
+            #expect(!result.contains("utc_time"))
+        }
+        ChatEndpointURLProtocol.reset()
+        ChatEndpointURLProtocol.configureResponses(Array(repeating: toolCompletion(name: "run_shell"), count: 4))
+        let events = try await streamChat(configuration: config)
+        #expect(events == [.delta(String(localized: "The model requested tools that could not be completed. Only the local current-time tool is available; no other action was performed.")), .finished(reason: "stop")])
+        #expect(ChatEndpointURLProtocol.capturedRequests.count == 4)
+    }
+
+    @Test func disabledAttachmentCapabilitiesRejectEntireHistoryBeforeLoadingOrNetworking() async {
+        for type in ChatAttachmentType.allCases {
+            var config = configuration()
+            config.supportsImages = false
+            config.supportsFiles = false
+            let stored = StoredChatAttachment(id: UUID(), conversationID: UUID(), fileName: "missing", type: type,
+                fileURL: URL(fileURLWithPath: "/missing-attachment"), thumbnailURL: nil)
+            let messages: [ChatMessage] = [.init(role: "user", content: "previous", attachments: [stored]), .init(role: "assistant", content: "old"), .init(role: "user", content: "next")]
+            await #expect(throws: type == .image ? AIServiceError.imagesUnsupported : .filesUnsupported) {
+                try await streamChat(messages, configuration: config)
+            }
+        }
+        #expect(ChatEndpointURLProtocol.capturedRequest == nil)
+    }
+
+    private func toolCompletion(name: String, arguments: String = "{}") -> String {
+        let object: [String: Any] = ["choices": [["message": ["content": NSNull(), "tool_calls": [["id": "call-one", "type": "function", "function": ["name": name, "arguments": arguments]]]], "finish_reason": "tool_calls"]]]
+        return String(decoding: try! JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+    }
+
     func waitForProtocol(_ predicate: @Sendable () -> Bool) async throws {
         for _ in 0..<200 {
             if predicate() { return }
@@ -608,6 +695,21 @@ struct AIChatServiceTests {
         #expect(decoder.lastReasoningDelta == nil)
     }
 
+    @Test func accumulatesInterleavedToolCallFragmentsWithoutMixingThemIntoAnswerText() throws {
+        var decoder = ChatEventStreamDecoder()
+        #expect(try decoder.decode(line: #"data: {"choices":[{"index":1,"delta":{"tool_calls":[{"index":0,"id":"ignored"}]}},{"index":0,"delta":{"reasoning_content":"thought","tool_calls":[{"index":1,"id":"second","function":{"name":"unknown","arguments":"{"}},{"index":0,"id":"first","function":{"name":"get_","arguments":"{"}}]}}]}"#) == nil)
+        #expect(try decoder.decode(line: #"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"current_time","arguments":"}"}},{"index":1,"function":{"arguments":"}"}}]},"finish_reason":"tool_calls"}]}"#) == nil)
+        #expect(decoder.finishReason == "tool_calls")
+        #expect(decoder.toolCalls == [.init(id: "first", name: "get_current_time", arguments: "{}"), .init(id: "second", name: "unknown", arguments: "{}")])
+        #expect(decoder.lastReasoningDelta == nil)
+        for index in [-1, 32] {
+            var invalid = ChatEventStreamDecoder()
+            #expect(throws: ChatError.invalidResponse) {
+                try invalid.decode(line: "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":\(index)}]}}]}")
+            }
+        }
+    }
+
     @Test func countsAnswerLimitInUTF8BytesAcrossChunks() throws {
         var decoder = ChatEventStreamDecoder()
         // Each “回答” is six UTF-8 bytes but only two Swift Characters.
@@ -638,13 +740,18 @@ final class ChatEndpointURLProtocol: URLProtocol, @unchecked Sendable {
 
     private static let requestLock = OSAllocatedUnfairLock<URLRequest?>(initialState: nil)
     private static let stubLock = OSAllocatedUnfairLock(initialState: Stub())
+    private static let requestHistory = OSAllocatedUnfairLock<[URLRequest]>(initialState: [])
+    private static let responseQueue = OSAllocatedUnfairLock<[Stub]>(initialState: [])
     private static let stoppedLock = OSAllocatedUnfairLock(initialState: 0)
 
     static var capturedRequest: URLRequest? { requestLock.withLock { $0 } }
+    static var capturedRequests: [URLRequest] { requestHistory.withLock { $0 } }
     static var stoppedCount: Int { stoppedLock.withLock { $0 } }
 
     static func reset() {
         requestLock.withLock { $0 = nil }
+        requestHistory.withLock { $0 = [] }
+        responseQueue.withLock { $0 = [] }
         stubLock.withLock { $0 = Stub() }
         stoppedLock.withLock { $0 = 0 }
     }
@@ -660,6 +767,10 @@ final class ChatEndpointURLProtocol: URLProtocol, @unchecked Sendable {
     /// A `text/event-stream` response delivered `partSize` bytes at a time.
     static func configure(eventStream body: String, partSize: Int = .max) {
         stubLock.withLock { $0 = Stub(contentType: "text/event-stream", body: body, partSize: partSize) }
+    }
+
+    static func configureResponses(_ bodies: [String]) {
+        responseQueue.withLock { $0 = bodies.map { Stub(body: $0) } }
     }
 
     static func configure(error: URLError.Code) {
@@ -685,7 +796,8 @@ final class ChatEndpointURLProtocol: URLProtocol, @unchecked Sendable {
         }
         let capturedRequest = captured
         Self.requestLock.withLock { $0 = capturedRequest }
-        let stub = Self.stubLock.withLock { $0 }
+        Self.requestHistory.withLock { $0.append(capturedRequest) }
+        let stub = Self.responseQueue.withLock { $0.isEmpty ? nil : $0.removeFirst() } ?? Self.stubLock.withLock { $0 }
         if let error = stub.error {
             client?.urlProtocol(self, didFailWithError: URLError(error))
             return

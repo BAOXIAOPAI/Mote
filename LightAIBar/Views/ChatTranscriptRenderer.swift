@@ -4,6 +4,7 @@ extension NSAttributedString.Key {
     static let chatMessageSource = NSAttributedString.Key("LightAIBar.chatMessageSource")
     static let chatCodeSource = NSAttributedString.Key("LightAIBar.chatCodeSource")
     static let chatQuestionSurface = NSAttributedString.Key("LightAIBar.chatQuestionSurface")
+    static let chatReasoningToggle = NSAttributedString.Key("LightAIBar.chatReasoningToggle")
 }
 
 /// Completed turns stay intact while only the streamed tail is laid out again.
@@ -15,6 +16,9 @@ struct ChatTranscriptRenderer {
         var partialAnswer = ""
         var pendingAttachments: [StoredChatAttachment] = []
         var partialReasoning = ""
+        var reasoningDisplayMode: AIReasoningDisplayMode = .collapsed
+        var expandedReasoning: Set<Int> = []
+        var isThinking = true
     }
 
     private var shown: State?
@@ -27,7 +31,8 @@ struct ChatTranscriptRenderer {
         guard state != shown else { return false }
         if let shown, shown.messages == state.messages, let start = pendingAnswerStart,
            state.pendingQuestion != nil, shown.pendingQuestion == state.pendingQuestion,
-           shown.pendingAttachments == state.pendingAttachments {
+           shown.pendingAttachments == state.pendingAttachments,
+           shown.reasoningDisplayMode == state.reasoningDisplayMode, shown.expandedReasoning == state.expandedReasoning {
             storage.replaceCharacters(in: NSRange(location: start, length: storage.length - start), with: Self.pendingAnswer(state))
         } else {
             let document = Self.documentPrefix(for: state, processor: processor)
@@ -40,14 +45,32 @@ struct ChatTranscriptRenderer {
     }
 
     private static func pendingAnswer(_ state: State) -> NSAttributedString {
-        if state.partialAnswer.isEmpty && state.partialReasoning.isEmpty {
-            return NSAttributedString(string: String(localized: "Thinking…"), attributes: hint)
+        let visibleAnswer = ChatMarkdownRenderer().splitReasoning(state.partialAnswer).answer
+        if visibleAnswer.isEmpty && (state.partialReasoning.isEmpty && state.partialAnswer.isEmpty || state.reasoningDisplayMode == .hidden) {
+            return NSAttributedString(string: state.isThinking ? String(localized: "Thinking…") : "", attributes: hint)
         }
-        return answer(state.partialAnswer, reasoning: state.partialReasoning)
+        return answer(state.partialAnswer, reasoning: state.partialReasoning,
+                      mode: state.reasoningDisplayMode, expanded: state.expandedReasoning.contains(state.messages.count + 1), toggleID: state.messages.count + 1)
     }
 
-    private static func answer(_ content: String, reasoning: String) -> NSAttributedString {
-        let result = NSMutableAttributedString(attributedString: ChatMarkdownRenderer().render(reasoning: reasoning, answer: content))
+    private static func answer(_ content: String, reasoning: String, mode: AIReasoningDisplayMode = .collapsed,
+                               expanded: Bool = false, toggleID: Int = 0) -> NSAttributedString {
+        let markdown = ChatMarkdownRenderer()
+        let parts = markdown.splitReasoning(content)
+        let combinedReasoning = [reasoning, parts.reasoning].filter { !$0.isEmpty }.joined(separator: "\n")
+        let visibleReasoning: String? = switch mode {
+        case .hidden: nil
+        case .collapsed: expanded ? combinedReasoning : nil
+        case .shown: combinedReasoning
+        }
+        let result = NSMutableAttributedString(attributedString: markdown.render(markdown: parts.answer,
+            reasoning: visibleReasoning, reasoningDisplayMode: mode == .hidden || mode == .collapsed && !expanded ? .hidden : .shown))
+        if mode == .collapsed, !combinedReasoning.isEmpty {
+            var toggleAttributes = reasoningToggleAttributes
+            toggleAttributes[.chatReasoningToggle] = toggleID
+            let label = NSAttributedString(string: String(localized: "Reasoning · click to expand/collapse") + "\n", attributes: toggleAttributes)
+            result.insert(label, at: 0)
+        }
         // Draw a single rounded TextKit surface per fence, not square per-line fills.
         result.enumerateAttribute(.chatCodeSource, in: NSRange(location: 0, length: result.length)) { value, range, _ in
             if value != nil { result.addAttribute(.backgroundColor, value: NSColor.clear, range: range) }
@@ -90,7 +113,8 @@ struct ChatTranscriptRenderer {
                     text.addAttribute(.paragraphStyle, value: paragraph, range: subrange)
                 }
             } else {
-                text.append(answer(turn.content, reasoning: turn.reasoningContent))
+                text.append(answer(turn.content, reasoning: turn.reasoningContent,
+                                   mode: state.reasoningDisplayMode, expanded: state.expandedReasoning.contains(index), toggleID: index))
             }
         }
         if state.pendingQuestion != nil {
@@ -114,6 +138,13 @@ struct ChatTranscriptRenderer {
             let size = attachment.byteCount.map { " · " + ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? ""
             text.append(NSAttributedString(string: attachment.fileName + size, attributes: attachmentLabel))
         }
+    }
+
+    private static var reasoningToggleAttributes: [NSAttributedString.Key: Any] {
+        var values = attributes(size: 11, weight: .medium, color: .secondaryLabelColor)
+        values[.chatReasoningToggle] = true
+        values[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        return values
     }
 
     private static var body: [NSAttributedString.Key: Any] {
@@ -166,6 +197,32 @@ struct ChatTranscriptRenderer {
 /// Native selection/copy is preserved. A context menu adds actions for the exact
 /// answer/code under the pointer, using render-time metadata (not text searching).
 final class ChatTranscriptTextView: NSTextView {
+    var onReasoningToggle: ((Int) -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        if let storage = textStorage, index >= 0, index < storage.length,
+           let identifier = storage.attribute(.chatReasoningToggle, at: index, effectiveRange: nil) as? Int {
+            onReasoningToggle?(identifier)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    func layoutTranscript(scrollToBottom: Bool) {
+        guard let scroll = enclosingScrollView, let layout = layoutManager, let container = textContainer else { return }
+        let width = max(1, scroll.contentSize.width)
+        setFrameSize(NSSize(width: width, height: frame.height))
+        container.containerSize = NSSize(width: max(1, width - 2 * textContainerInset.width), height: .greatestFiniteMagnitude)
+        layout.ensureLayout(for: container)
+        let used = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
+        setFrameSize(NSSize(width: width, height: max(scroll.contentSize.height, ceil(used + 2 * textContainerInset.height + 16))))
+        if scrollToBottom {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, frame.height - scroll.contentSize.height)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+    }
+
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         guard let storage = textStorage, let layout = layoutManager, let container = textContainer,

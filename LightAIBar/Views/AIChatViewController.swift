@@ -21,6 +21,9 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
     private var conversationID: UUID?
     private var renderer = ChatTranscriptRenderer()
     private var renderScheduled = false
+    private var expandedReasoning: Set<Int> = []
+    private var renderedMessageCount = 0
+    private var wasSending = false
     private var scrollToBottomOnNextRender = false
     private var cancellables: Set<AnyCancellable> = []
 
@@ -113,6 +116,11 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         transcriptHeight = transcriptScroll.heightAnchor.constraint(equalToConstant: isExpanded ? 390 : 250)
         transcriptHeight.isActive = true
         transcript.isRichText = true
+        transcript.onReasoningToggle = { [weak self] identifier in
+            guard let self else { return }
+            if !self.expandedReasoning.insert(identifier).inserted { self.expandedReasoning.remove(identifier) }
+            self.render()
+        }
         transcript.setAccessibilityLabel(String(localized: "Conversation"))
         transcript.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue]
         let transcriptCard = SurfaceCardView(radius: 16)
@@ -135,6 +143,7 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         input.isAutomaticDashSubstitutionEnabled = false
         input.registerForDraggedTypes(input.registeredDraggedTypes + ChatInputTextView.attachmentTypes)
         input.onAttachmentPaste = { [weak self] in self?.receiveAttachments(from: $0) ?? false }
+        input.canAcceptAttachment = { [weak self] in self?.canAcceptAttachments(from: $0) ?? false }
         attachmentStrip.onRemove = { [weak self] in self?.removeAttachment($0) }
         attachmentButton = symbolButton("plus", label: String(localized: "Add attachments"), action: #selector(showAttachmentMenu(_:)))
         microphoneButton = symbolButton("mic", label: String(localized: "Start voice input"), action: #selector(toggleSpeech))
@@ -269,16 +278,29 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         }
     }
 
+    private var activeCapabilities: AIConfiguration {
+        (settings.profiles.first { $0.id == settings.activeProfileID } ?? settings.profiles[0]).configurationWithoutKey
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        transcript.layoutTranscript(scrollToBottom: isTranscriptAtBottom)
+    }
+
     private func render() {
-        let followsEnd = scrollToBottomOnNextRender || isTranscriptAtBottom
+        let followsEnd = scrollToBottomOnNextRender || session.isSending || wasSending || renderedMessageCount != session.messages.count || isTranscriptAtBottom
+        wasSending = session.isSending
+        renderedMessageCount = session.messages.count
         scrollToBottomOnNextRender = false
         // The original completed pair stays in the model until regeneration succeeds.
         let completed = session.isRegenerating ? Array(session.messages.dropLast(2)) : session.messages
         let state = ChatTranscriptRenderer.State(messages: completed, pendingQuestion: session.pendingQuestion,
             partialAnswer: session.partialAnswer, pendingAttachments: session.pendingAttachments,
-            partialReasoning: session.partialReasoning)
-        if let storage = transcript.textStorage, renderer.render(state, into: storage), followsEnd {
-            transcript.scrollToEndOfDocument(nil)
+            partialReasoning: session.partialReasoning, reasoningDisplayMode: activeCapabilities.reasoningDisplayMode,
+            expandedReasoning: expandedReasoning, isThinking: session.isSending)
+        if let storage = transcript.textStorage, renderer.render(state, into: storage) {
+            view.layoutSubtreeIfNeeded()
+            transcript.layoutTranscript(scrollToBottom: followsEnd)
         }
         if input.string != session.draft { input.string = session.draft }
         input.isEditable = !session.isSending
@@ -358,6 +380,7 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         conversationID = conversation.id
         session.restore(messages: conversation.messages)
         renderer = ChatTranscriptRenderer(processor: processor)
+        expandedReasoning = []
         updateProfilePicker()
         scrollToBottomOnNextRender = true
         scheduleRender()
@@ -389,6 +412,10 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
                                    (String(localized: "Choose files…"), #selector(chooseFiles))] {
             let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
             item.target = self
+            item.toolTip = selector == #selector(chooseImages) && !activeCapabilities.supportsImages
+                ? AIServiceError.imagesUnsupported.localizedDescription
+                : selector == #selector(chooseFiles) && !activeCapabilities.supportsFiles
+                    ? AIServiceError.filesUnsupported.localizedDescription : nil
             menu.addItem(item)
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
@@ -398,6 +425,7 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
     @objc private func chooseFiles() { chooseAttachments(imagesOnly: false) }
 
     private func chooseAttachments(imagesOnly: Bool) {
+        guard allowsAttachment(imagesOnly ? .image : .text) else { return }
         guard !session.isSending, let window = view.window else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
@@ -409,6 +437,22 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
             guard result == .OK else { return }
             self?.importFiles(panel.urls)
         }
+    }
+
+    private func canAcceptAttachments(from pasteboard: NSPasteboard) -> Bool {
+        guard !session.isSending else { return false }
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        if !urls.isEmpty {
+            for url in urls {
+                let type: ChatAttachmentType = ChatAttachmentType.detect(fileName: url.lastPathComponent) == .image ? .image : .text
+                guard allowsAttachment(type) else { return false }
+            }
+            return true
+        }
+        if ChatInputTextView.attachmentTypes.contains(where: { $0 != .fileURL && pasteboard.data(forType: $0) != nil }) {
+            return allowsAttachment(.image)
+        }
+        return false
     }
 
     @discardableResult
@@ -447,7 +491,13 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         }
     }
 
+    private func allowsAttachment(_ type: ChatAttachmentType) -> Bool {
+        do { try activeCapabilities.validateAttachment(type); return true }
+        catch { session.error = error.localizedDescription; return false }
+    }
+
     private func importAttachments(_ sources: [InputAttachment]) {
+        guard sources.allSatisfy({ allowsAttachment($0.isImage ? .image : .text) }) else { return }
         guard let processor, !sources.isEmpty else { return }
         let reserved = sources.filter(\.isImage).count
         guard session.attachments.filter({ $0.type == .image }).count + reservedImageCount + reserved <= 6 else {
@@ -480,6 +530,7 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
                     try Task.checkCancellation()
                     guard self.importGeneration == generation else { throw CancellationError() }
                 }
+                for item in saved { try self.activeCapabilities.validateAttachment(item.type) }
                 self.session.attachments.append(contentsOf: saved)
             } catch {
                 if let self, self.importGeneration == generation {
@@ -659,6 +710,7 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         stopSpeech()
         discardDraftAttachments()
         session.clear()
+        expandedReasoning = []
         conversationID = nil
         focusInput()
     }

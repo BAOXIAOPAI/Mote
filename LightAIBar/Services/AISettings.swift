@@ -18,6 +18,12 @@ enum AISystemRole: String, CaseIterable, Codable, Sendable {
     case none
 }
 
+enum AIReasoningDisplayMode: String, CaseIterable, Codable, Sendable {
+    case hidden
+    case collapsed
+    case shown
+}
+
 struct AIConfiguration: Equatable, Sendable {
     let baseURL: String
     let model: String
@@ -32,6 +38,10 @@ struct AIConfiguration: Equatable, Sendable {
     var tokenLimitField: AITokenLimitField
     var systemRole: AISystemRole
     var timeoutInterval: TimeInterval
+    var reasoningDisplayMode: AIReasoningDisplayMode
+    var supportsImages: Bool
+    var supportsFiles: Bool
+    var supportsTools: Bool
 
     init(
         baseURL: String,
@@ -45,7 +55,11 @@ struct AIConfiguration: Equatable, Sendable {
         tokenLimitField: AITokenLimitField = .maxCompletionTokens,
         systemRole: AISystemRole = .system,
         useExactURL: Bool = false,
-        timeoutInterval: TimeInterval = 120
+        timeoutInterval: TimeInterval = 120,
+        reasoningDisplayMode: AIReasoningDisplayMode = .collapsed,
+        supportsImages: Bool = true,
+        supportsFiles: Bool = true,
+        supportsTools: Bool = false
     ) {
         self.useExactURL = useExactURL
         self.baseURL = baseURL
@@ -59,6 +73,15 @@ struct AIConfiguration: Equatable, Sendable {
         self.tokenLimitField = tokenLimitField
         self.systemRole = systemRole
         self.timeoutInterval = timeoutInterval
+        self.reasoningDisplayMode = reasoningDisplayMode
+        self.supportsImages = supportsImages
+        self.supportsFiles = supportsFiles
+        self.supportsTools = supportsTools
+    }
+
+    func validateAttachment(_ type: ChatAttachmentType) throws {
+        if type == .image && !supportsImages { throw AIServiceError.imagesUnsupported }
+        if type != .image && !supportsFiles { throw AIServiceError.filesUnsupported }
     }
 
     /// Accept an API base URL or a complete Chat Completions URL.
@@ -157,6 +180,16 @@ struct AIProviderProfile: Codable, Identifiable, Sendable {
     var tokenLimitField: AITokenLimitField
     var systemRole: AISystemRole
     var timeoutInterval: TimeInterval
+    var reasoningDisplayMode: AIReasoningDisplayMode
+    var supportsImages: Bool
+    var supportsFiles: Bool
+    var supportsTools: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case useExactURL, id, name, baseURL, model, authentication, customHeaders
+        case allowsInsecureHTTP, streaming, maxOutputTokens, tokenLimitField, systemRole, timeoutInterval
+        case reasoningDisplayMode, supportsImages, supportsFiles, supportsTools
+    }
 
     init(id: UUID = UUID(), name: String, configuration: AIConfiguration) {
         self.id = id
@@ -172,6 +205,31 @@ struct AIProviderProfile: Codable, Identifiable, Sendable {
         tokenLimitField = configuration.tokenLimitField
         systemRole = configuration.systemRole
         timeoutInterval = configuration.timeoutInterval
+        reasoningDisplayMode = configuration.reasoningDisplayMode
+        supportsImages = configuration.supportsImages
+        supportsFiles = configuration.supportsFiles
+        supportsTools = configuration.supportsTools
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        useExactURL = try values.decodeIfPresent(Bool.self, forKey: .useExactURL)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        baseURL = try values.decode(String.self, forKey: .baseURL)
+        model = try values.decode(String.self, forKey: .model)
+        authentication = try values.decode(AIAuthentication.self, forKey: .authentication)
+        customHeaders = try values.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
+        allowsInsecureHTTP = try values.decode(Bool.self, forKey: .allowsInsecureHTTP)
+        streaming = try values.decode(Bool.self, forKey: .streaming)
+        maxOutputTokens = try values.decodeIfPresent(Int.self, forKey: .maxOutputTokens)
+        tokenLimitField = try values.decodeIfPresent(AITokenLimitField.self, forKey: .tokenLimitField) ?? .maxCompletionTokens
+        systemRole = try values.decodeIfPresent(AISystemRole.self, forKey: .systemRole) ?? .system
+        timeoutInterval = try values.decodeIfPresent(TimeInterval.self, forKey: .timeoutInterval) ?? 120
+        reasoningDisplayMode = try values.decodeIfPresent(AIReasoningDisplayMode.self, forKey: .reasoningDisplayMode) ?? .collapsed
+        supportsImages = try values.decodeIfPresent(Bool.self, forKey: .supportsImages) ?? true
+        supportsFiles = try values.decodeIfPresent(Bool.self, forKey: .supportsFiles) ?? true
+        supportsTools = try values.decodeIfPresent(Bool.self, forKey: .supportsTools) ?? false
     }
 
     var configurationWithoutKey: AIConfiguration {
@@ -179,12 +237,16 @@ struct AIProviderProfile: Codable, Identifiable, Sendable {
                         customHeaders: customHeaders, allowsInsecureHTTP: allowsInsecureHTTP,
                         streaming: streaming, maxOutputTokens: maxOutputTokens,
                         tokenLimitField: tokenLimitField, systemRole: systemRole,
-                        useExactURL: useExactURL ?? false, timeoutInterval: timeoutInterval)
+                        useExactURL: useExactURL ?? false, timeoutInterval: timeoutInterval,
+                        reasoningDisplayMode: reasoningDisplayMode, supportsImages: supportsImages,
+                        supportsFiles: supportsFiles, supportsTools: supportsTools)
     }
 }
 
 enum AIServiceError: Error, LocalizedError, Sendable, Equatable {
     case missingConfiguration
+    case imagesUnsupported
+    case filesUnsupported
     case invalidEndpoint
     case invalidHeader
     case invalidTimeout
@@ -200,6 +262,10 @@ enum AIServiceError: Error, LocalizedError, Sendable, Equatable {
 
     var localizedMessage: String {
         switch self {
+        case .imagesUnsupported:
+            return String(localized: "This profile does not support image input. Choose another profile or enable images in AI settings.")
+        case .filesUnsupported:
+            return String(localized: "This profile does not support file attachments. Choose another profile or enable files in AI settings.")
         case .missingConfiguration:
             return String(localized: "Configure a valid AI service URL, model, and required credentials in Settings first.")
         case .invalidEndpoint:

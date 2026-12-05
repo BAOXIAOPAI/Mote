@@ -137,6 +137,123 @@ struct ChatMarkdownRendererTests {
         #expect((attributes(at: "The result", in: rendered)[.foregroundColor] as? NSColor)?.isEqual(NSColor.labelColor) == true)
     }
 
+    @Test func transcriptReasoningModesKeepFinalAnswerAndToggleEachTurnIndependently() {
+        let messages: [ChatMessage] = [
+            .init(role: "user", content: "question"),
+            .init(role: "assistant", content: "<think>tagged-thought</think>\n**final answer**", reasoningContent: "separate-thought"),
+            .init(role: "user", content: "next"),
+            .init(role: "assistant", content: "second answer", reasoningContent: "second-thought"),
+        ]
+        var transcript = ChatTranscriptRenderer()
+        let storage = NSTextStorage()
+        var state = ChatTranscriptRenderer.State(messages: messages, reasoningDisplayMode: .hidden)
+        var changed = transcript.render(state, into: storage)
+        #expect(changed)
+        #expect(storage.string.contains("final answer"))
+        #expect(!storage.string.contains("thought"))
+        #expect(!storage.string.contains(String(localized: "Reasoning · click to expand/collapse")))
+        state.reasoningDisplayMode = .collapsed
+        changed = transcript.render(state, into: storage)
+        #expect(changed)
+        #expect(!storage.string.contains("thought"))
+        #expect(storage.string.components(separatedBy: String(localized: "Reasoning · click to expand/collapse")).count == 3)
+        state.expandedReasoning = [1]
+        changed = transcript.render(state, into: storage)
+        #expect(changed)
+        #expect(storage.string.contains("separate-thought"))
+        #expect(storage.string.contains("tagged-thought"))
+        #expect(!storage.string.contains("second-thought"))
+        state.expandedReasoning = []
+        changed = transcript.render(state, into: storage)
+        #expect(changed)
+        #expect(!storage.string.contains("thought"))
+        state.reasoningDisplayMode = .shown
+        changed = transcript.render(state, into: storage)
+        #expect(changed)
+        #expect(storage.string.contains("second-thought"))
+        #expect(storage.string.contains("final answer"))
+    }
+
+    @Test func hiddenStreamingReasoningIsCompactForBothProviderFieldsAndInlineTags() {
+        for inline in [false, true] {
+            var transcript = ChatTranscriptRenderer()
+            let storage = NSTextStorage()
+            var changed = false
+            let thought = String(repeating: "private ", count: 1000)
+            var state = ChatTranscriptRenderer.State(pendingQuestion: "q", partialAnswer: inline ? "<think>" + thought : "",
+                partialReasoning: inline ? "" : thought, reasoningDisplayMode: .hidden)
+            changed = transcript.render(state, into: storage)
+        #expect(changed)
+            #expect(storage.string.hasSuffix(String(localized: "Thinking…")))
+            #expect(!storage.string.contains("private"))
+            state.partialAnswer = inline ? "<think>" + thought + "</think>body" : "body"
+            changed = transcript.render(state, into: storage)
+            #expect(changed)
+            #expect(storage.string.hasSuffix("body"))
+            #expect(!storage.string.contains(String(localized: "Thinking…")))
+            state.reasoningDisplayMode = .collapsed
+            changed = transcript.render(state, into: storage)
+            #expect(changed)
+            #expect(storage.string.contains(String(localized: "Reasoning · click to expand/collapse")))
+            #expect(!storage.string.contains("private"))
+            state.expandedReasoning = [1]
+            changed = transcript.render(state, into: storage)
+            #expect(changed)
+            #expect(storage.string.contains("private"))
+        }
+    }
+
+    @Test func hidesTaggedReasoningWithoutRemovingLiteralTagsInCode() {
+        let source = "<think>private</think>\nbody\n```xml\n<think>literal</think>\n```\n`<think>inline</think>`"
+        for mode in [AIReasoningDisplayMode.hidden, .collapsed] {
+            let result = renderer.render(markdown: source, reasoning: "separate", reasoningDisplayMode: mode)
+            #expect(!result.string.contains("private"))
+            #expect(!result.string.contains("separate"))
+            #expect(result.string.contains("body"))
+            #expect(result.string.contains("<think>literal</think>"))
+            #expect(result.string.contains("<think>inline</think>"))
+        }
+    }
+
+    @Test func inlineCodeDelimitersAreLengthAndEscapeAwareWhenSplittingReasoning() {
+        let source = "``a`<think>literal</think>`` and `<think>kept</think>`\n"
+            + "\\`<think>private</think>\nbody"
+        let split = renderer.splitReasoning(source)
+        #expect(split.answer == "``a`<think>literal</think>`` and `<think>kept</think>`\n\\`\nbody")
+        #expect(split.reasoning == "private")
+    }
+
+    @Test func transcriptHeightIncludesLastGlyphAndBottomPaddingAtBothPanelWidths() throws {
+        for width: CGFloat in [300, 520] {
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: 250))
+            let text = ChatTranscriptTextView()
+            text.isVerticallyResizable = true
+            text.isHorizontallyResizable = false
+            text.textContainerInset = NSSize(width: 10, height: 12)
+            text.textContainer?.widthTracksTextView = true
+            scroll.documentView = text
+            var transcript = ChatTranscriptRenderer()
+            var changed = false
+            let source = String(repeating: "正文 😀 abc\n", count: 80) + "```swift\nlet final = \"🧪最后一行\"\n```"
+            let storage = try #require(text.textStorage)
+            changed = transcript.render(.init(messages: [.init(role: "assistant", content: source)]), into: storage)
+            #expect(changed)
+            text.layoutTranscript(scrollToBottom: true)
+            let layout = try #require(text.layoutManager)
+            let container = try #require(text.textContainer)
+            let last = layout.glyphRange(forCharacterRange: NSRange(location: storage.length - 1, length: 1), actualCharacterRange: nil)
+            let bounds = layout.boundingRect(forGlyphRange: last, in: container).offsetBy(dx: text.textContainerOrigin.x, dy: text.textContainerOrigin.y)
+            #expect(scroll.contentView.bounds.contains(bounds))
+            #expect(text.frame.height - bounds.maxY >= 12)
+            #expect(abs(scroll.contentView.bounds.maxY - text.frame.height) < 1)
+            // 收起、清空后的短文本不能遗留旧高度和滚动位置。
+            changed = transcript.render(.init(messages: [.init(role: "assistant", content: "short")]), into: storage)
+            #expect(changed)
+            text.layoutTranscript(scrollToBottom: true)
+            #expect(text.frame.height == scroll.contentSize.height)
+        }
+    }
+
     private func attributes(at substring: String, in rendered: NSAttributedString) -> [NSAttributedString.Key: Any] {
         let range = (rendered.string as NSString).range(of: substring)
         guard range.location != NSNotFound else { return [:] }

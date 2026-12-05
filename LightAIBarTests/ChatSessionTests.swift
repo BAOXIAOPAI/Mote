@@ -367,6 +367,61 @@ struct AISettingsProfileTests {
         #expect(settings.activeProfileID == existingProfileID)
         #expect(settings.profiles.first(where: { $0.id == newProfileID })?.name == "Local")
     }
+    @Test func oldProfileJSONKeepsIDsCredentialsAndDefaultsWhileNewCapabilitiesRoundTrip() throws {
+        let domain = "AISettingsProfileTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let keychain = MemoryCredentials()
+        let settings = AISettings(defaults: defaults, keychain: keychain)
+        try settings.save(configuration: AIConfiguration(baseURL: "https://example.com/v1", model: "original", apiKey: "secret"), apiKeyUpdate: "secret")
+        let originalID = settings.activeProfileID
+        let secondID = settings.addProfile(name: "Second")
+        try settings.save(configuration: AIConfiguration(baseURL: "https://second.example/v1", model: "second", apiKey: "second-secret"), apiKeyUpdate: "second-secret")
+        settings.activateProfile(originalID)
+        let storedProfiles = try #require(defaults.data(forKey: "aiNaming.profiles"))
+        var old = try #require(JSONSerialization.jsonObject(with: storedProfiles) as? [[String: Any]])
+        for index in old.indices {
+            for key in ["reasoningDisplayMode", "supportsImages", "supportsFiles", "supportsTools"] { old[index][key] = nil }
+        }
+        defaults.set(try JSONSerialization.data(withJSONObject: old), forKey: "aiNaming.profiles")
+        let originalCredentials = keychain.items
+        keychain.reads = []
+        let migrated = AISettings(defaults: defaults, keychain: keychain)
+        #expect(keychain.reads.isEmpty)
+        #expect(migrated.profiles.map(\.id) == [originalID, secondID])
+        #expect(migrated.activeProfileID == originalID)
+        #expect(migrated.model == "original")
+        var config = try migrated.configuration()
+        #expect(config.reasoningDisplayMode == .collapsed)
+        #expect(config.supportsImages && config.supportsFiles && !config.supportsTools)
+        #expect(config.apiKey == "secret")
+        for mode in AIReasoningDisplayMode.allCases {
+            config.reasoningDisplayMode = mode
+            config.supportsImages = false
+            config.supportsFiles = false
+            config.supportsTools = true
+            try migrated.save(configuration: config, apiKeyUpdate: nil)
+            let restored = AISettings(defaults: defaults, keychain: keychain)
+            let actual = try restored.configuration()
+            #expect(actual.reasoningDisplayMode == mode)
+            #expect(!actual.supportsImages && !actual.supportsFiles && actual.supportsTools)
+            #expect(actual.apiKey == "secret")
+            #expect(try restored.configuration(profileID: secondID).supportsImages)
+            #expect(try restored.configuration(profileID: secondID).apiKey == "second-secret")
+        }
+        #expect(Set(keychain.items.keys) == Set(originalCredentials.keys))
+        for account in originalCredentials.keys {
+            let before = try #require(originalCredentials[account])
+            let after = try #require(keychain.items[account])
+            let oldValues = try JSONDecoder().decode(AISettings.Credentials.self,
+                from: Data(before.dropFirst(AISettings.Credentials.prefix.count).utf8))
+            let newValues = try JSONDecoder().decode(AISettings.Credentials.self,
+                from: Data(after.dropFirst(AISettings.Credentials.prefix.count).utf8))
+            #expect(oldValues.key == newValues.key)
+            #expect(oldValues.headers == newValues.headers)
+        }
+    }
+
     @Test func legacyKeyAndHeadersAreBoundToProfileAndOriginAcrossRelaunch() throws {
         let domain = "AISettingsProfileTests.\(UUID())"
         let defaults = UserDefaults(suiteName: domain)!
@@ -519,10 +574,19 @@ struct AISettingsProfileTests {
             $0.placeholderString == String(localized: "Model ID or deployment name")
         })
         model.stringValue = "installed-model"
+        let reasoning = try #require(fields.compactMap { $0 as? NSPopUpButton }.first { $0.itemTitles.contains(String(localized: "Hide reasoning")) })
+        reasoning.selectItem(at: 2)
+        _ = reasoning.sendAction(reasoning.action, to: reasoning.target)
+        for title in [String(localized: "Supports image input"), String(localized: "Supports file attachments"), String(localized: "Supports tool calls")] {
+            let control = try #require(fields.compactMap { $0 as? NSButton }.first { $0.title == title })
+            control.performClick(nil)
+        }
         let save = try #require(fields.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") })
         save.performClick(nil)
         let config = try settings.configuration()
         #expect(config.model == "installed-model")
+        #expect(config.reasoningDisplayMode == .shown)
+        #expect(!config.supportsImages && !config.supportsFiles && config.supportsTools)
         #expect(config.authentication == .none)
         #expect(try config.endpointURL().absoluteString == "http://localhost:11434/v1/chat/completions")
     }

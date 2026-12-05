@@ -28,21 +28,86 @@ struct ChatMarkdownRenderer {
     /// Renders Markdown, optionally placing a separately supplied reasoning section
     /// before the answer. Reasoning supplied this way uses the same subdued style as
     /// `<think>…</think>` and `<reasoning>…</reasoning>` blocks in `markdown`.
-    func render(markdown: String, reasoning: String? = nil) -> NSAttributedString {
+    func render(markdown: String, reasoning: String? = nil,
+                reasoningDisplayMode: AIReasoningDisplayMode = .shown) -> NSAttributedString {
         let result = NSMutableAttributedString()
         var blocks: [Block] = []
 
-        if let reasoning, !reasoning.isEmpty {
+        if reasoningDisplayMode == .shown, let reasoning, !reasoning.isEmpty {
             blocks.append(.reasoning(reasoning))
         }
-        blocks.append(contentsOf: parseBlocks(markdown))
-        append(blocks, to: result)
+        blocks.append(contentsOf: parseBlocks(reasoningDisplayMode == .shown ? markdown : splitReasoning(markdown).answer))
+        let visibleBlocks = reasoningDisplayMode == .shown ? blocks : blocks.filter {
+            if case .reasoning = $0 { return false }
+            return true
+        }
+        append(visibleBlocks, to: result)
         return result
     }
 
     /// Convenience for callers that keep reasoning and the final answer separately.
     func render(reasoning: String, answer: String) -> NSAttributedString {
         render(markdown: answer, reasoning: reasoning)
+    }
+
+    /// 将标签推理与正文分离；代码围栏和行内代码里的标签仍是字面代码。
+    func splitReasoning(_ markdown: String) -> (answer: String, reasoning: String) {
+        var answer = ""
+        var reasoning: [String] = []
+        var cursor = markdown.startIndex
+        var fence: Fence?
+        var inlineCodeDelimiterLength: Int?
+        while cursor < markdown.endIndex {
+            let atLineStart = cursor == markdown.startIndex || markdown[markdown.index(before: cursor)] == "\n"
+            if atLineStart, inlineCodeDelimiterLength == nil {
+                let end = markdown[cursor...].firstIndex(of: "\n") ?? markdown.endIndex
+                let line = String(markdown[cursor..<end])
+                if let current = fence {
+                    if isFenceClosing(line, matching: current) { fence = nil }
+                    answer += line
+                    cursor = end
+                    if cursor < markdown.endIndex { answer += "\n"; cursor = markdown.index(after: cursor) }
+                    continue
+                } else if let opening = fenceOpening(in: line) {
+                    fence = opening
+                    answer += line
+                    cursor = end
+                    if cursor < markdown.endIndex { answer += "\n"; cursor = markdown.index(after: cursor) }
+                    continue
+                }
+            }
+            if markdown[cursor] == "`" {
+                var end = cursor
+                while end < markdown.endIndex, markdown[end] == "`" { end = markdown.index(after: end) }
+                let delimiterLength = markdown.distance(from: cursor, to: end)
+                var precedingBackslashes = 0
+                var previous = cursor
+                while previous > markdown.startIndex {
+                    previous = markdown.index(before: previous)
+                    guard markdown[previous] == "\\" else { break }
+                    precedingBackslashes += 1
+                }
+                if precedingBackslashes.isMultiple(of: 2) {
+                    if let activeLength = inlineCodeDelimiterLength {
+                        if delimiterLength == activeLength { inlineCodeDelimiterLength = nil }
+                    } else {
+                        inlineCodeDelimiterLength = delimiterLength
+                    }
+                }
+                answer += markdown[cursor..<end]
+                cursor = end
+                continue
+            }
+            if inlineCodeDelimiterLength == nil, let opening = reasoningOpening(in: markdown, at: cursor) {
+                let closing = closingRange(in: markdown, after: opening.range.upperBound, tokens: opening.closingTokens)
+                reasoning.append(String(markdown[opening.range.upperBound..<(closing?.lowerBound ?? markdown.endIndex)]))
+                cursor = closing?.upperBound ?? markdown.endIndex
+            } else {
+                answer.append(markdown[cursor])
+                cursor = markdown.index(after: cursor)
+            }
+        }
+        return (answer.trimmingCharacters(in: .whitespacesAndNewlines), reasoning.joined(separator: "\n"))
     }
 
     /// Returns every fenced code block, including a fence that is still open while

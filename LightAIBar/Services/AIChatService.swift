@@ -48,6 +48,26 @@ enum ChatStreamEvent: Sendable, Equatable {
     case finished(reason: String?)
 }
 
+struct ChatToolCall: Equatable, Sendable {
+    var id = ""
+    var name = ""
+    var arguments = ""
+
+    var jsonValue: [String: Any] {
+        ["id": id, "type": "function", "function": ["name": name, "arguments": arguments]]
+    }
+}
+
+struct ChatToolCallDelta: Decodable {
+    var index: Int?
+    var id: String?
+    var function: Function?
+    struct Function: Decodable {
+        var name: String?
+        var arguments: String?
+    }
+}
+
 struct AIChatService: Sendable {
     var session: URLSession
     private let attachmentProcessor: Result<ChatAttachmentProcessor, any Error>
@@ -134,7 +154,7 @@ struct AIChatService: Sendable {
             requestMessages.insert(ChatMessage(role: configuration.systemRole.rawValue, content: systemPrompt), at: 0)
         }
         // 在创建网络任务之前加载所有轮次的引用；任一附件缺失或不安全都整次失败。
-        let contents = try await requestContents(for: requestMessages)
+        let contents = try await requestContents(for: requestMessages, configuration: configuration)
         var body: [String: Any] = [
             "model": configuration.model.trimmingCharacters(in: .whitespacesAndNewlines),
             "messages": zip(requestMessages, contents).map { message, content in
@@ -146,9 +166,60 @@ struct AIChatService: Sendable {
             guard limit > 0 else { throw AIServiceError.invalidTokenLimit }
             body[configuration.tokenLimitField.rawValue] = limit
         }
-        guard JSONSerialization.isValidJSONObject(body) else { throw ChatError.invalidInput }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        if configuration.supportsTools {
+            body["tools"] = [["type": "function", "function": [
+                "name": "get_current_time", "description": "Get the current UTC time. No side effects.",
+                "parameters": ["type": "object", "properties": [:], "additionalProperties": false] as [String: Any]
+            ]] as [String: Any]]
+        }
+        for round in 0...3 {
+            try Task.checkCancellation()
+            guard JSONSerialization.isValidJSONObject(body) else { throw ChatError.invalidInput }
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            var finishReason: String?
+            var roundAnswer = ""
+            let calls = try await perform(request, secrets: secrets) { event in
+                if case .finished(let reason) = event { finishReason = reason }
+                else {
+                    if case .delta(let text) = event { roundAnswer += text }
+                    emit(event)
+                }
+            }
+            let requestedTools = !calls.isEmpty || finishReason == "tool_calls"
+            guard requestedTools, finishReason != "length", finishReason != "content_filter" else {
+                emit(.finished(reason: finishReason))
+                return
+            }
+            guard configuration.supportsTools, round < 3, !calls.isEmpty,
+                  calls.allSatisfy({ !$0.id.isEmpty && !$0.name.isEmpty }),
+                  Set(calls.map(\.id)).count == calls.count else {
+                let notice = configuration.supportsTools
+                    ? String(localized: "The model requested tools that could not be completed. Only the local current-time tool is available; no other action was performed.")
+                    : String(localized: "The model requested a tool call, but tools are disabled for this profile. No tool was executed. Enable tool calls in AI settings or choose another model.")
+                emit(.delta((roundAnswer.isEmpty ? "" : "\n\n") + notice))
+                emit(.finished(reason: "stop"))
+                return
+            }
+            var wireMessages = body["messages"] as? [[String: Any]] ?? []
+            wireMessages.append(["role": "assistant", "content": roundAnswer, "tool_calls": calls.map(\.jsonValue)])
+            for call in calls {
+                let result = Self.localToolResult(call)
+                wireMessages.append(["role": "tool", "tool_call_id": call.id, "content": result])
+            }
+            body["messages"] = wireMessages
+            if !roundAnswer.isEmpty { emit(.delta("\n\n")) }
+        }
+    }
 
+    static func localToolResult(_ call: ChatToolCall) -> String {
+        guard call.name == "get_current_time" else { return #"{"error":"unsupported_tool","message":"Only get_current_time is available. Do not retry other tools; answer directly."}"# }
+        guard let args = try? JSONSerialization.jsonObject(with: Data(call.arguments.utf8)) as? [String: Any], args.isEmpty else {
+            return #"{"error":"invalid_arguments","message":"get_current_time accepts an empty object only."}"#
+        }
+        return #"{"utc_time":"\#(Date().ISO8601Format())"}"#
+    }
+
+    private func perform(_ request: URLRequest, secrets: [String], emit: (ChatStreamEvent) -> Void) async throws -> [ChatToolCall] {
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
@@ -163,7 +234,7 @@ struct AIChatService: Sendable {
         guard let http = response as? HTTPURLResponse else { throw ChatError.invalidResponse }
         do {
             try await checkStatus(http, bytes: bytes, secrets: secrets)
-            try await readResponse(from: bytes, secrets: secrets, emit: emit)
+            return try await readResponse(from: bytes, secrets: secrets, emit: emit)
         } catch {
             throw Self.transportError(error)
         }
@@ -184,13 +255,14 @@ struct AIChatService: Sendable {
         }
     }
 
-    private func requestContents(for messages: [ChatMessage]) async throws -> [RequestContent] {
+    private func requestContents(for messages: [ChatMessage], configuration: AIConfiguration) async throws -> [RequestContent] {
         var contents: [RequestContent] = []
         for message in messages {
             try Task.checkCancellation()
             var text = [message.content]
             var images: [String] = []
             for stored in message.attachments {
+                try configuration.validateAttachment(stored.type)
                 let attachment = try await attachmentProcessor.get().load(stored)
                 try Task.checkCancellation()
                 switch attachment {
@@ -219,7 +291,7 @@ struct AIChatService: Sendable {
 
     /// Gateways may ignore `stream`, omit Content-Type, or label SSE as JSON.
     /// Inspect the first non-whitespace byte without buffering an entire stream.
-    private func readResponse(from bytes: URLSession.AsyncBytes, secrets: [String], emit: (ChatStreamEvent) -> Void) async throws {
+    private func readResponse(from bytes: URLSession.AsyncBytes, secrets: [String], emit: (ChatStreamEvent) -> Void) async throws -> [ChatToolCall] {
         try Task.checkCancellation()
         var iterator = bytes.makeAsyncIterator()
         var prefix = Data()
@@ -233,18 +305,17 @@ struct AIChatService: Sendable {
             if byte == 123 || byte == 91 {
                 let body = try await readBody(from: &iterator, prefix: prefix, limit: Self.maxResponseBytes + 1)
                 guard body.count <= Self.maxResponseBytes else { throw ChatError.invalidResponse }
-                try readCompletion(body, secrets: secrets, emit: emit)
+                return try readCompletion(body, secrets: secrets, emit: emit)
             } else {
-                try await readEvents(from: &iterator, prefix: prefix, secrets: secrets, emit: emit)
+                return try await readEvents(from: &iterator, prefix: prefix, secrets: secrets, emit: emit)
             }
-            return
         }
         try Task.checkCancellation()
         throw ChatError.invalidResponse
     }
 
     private func readEvents(from iterator: inout URLSession.AsyncBytes.Iterator, prefix: Data,
-                            secrets: [String], emit: (ChatStreamEvent) -> Void) async throws {
+                            secrets: [String], emit: (ChatStreamEvent) -> Void) async throws -> [ChatToolCall] {
         var decoder = ChatEventStreamDecoder(secrets: secrets)
         var line: [UInt8] = []
         var payload = ""
@@ -307,20 +378,26 @@ struct AIChatService: Sendable {
         if !line.isEmpty { try consumeLine() }
         if !payload.isEmpty { try consumePayload() }
         guard decoder.isDone || decoder.finishReason != nil else { throw ChatError.invalidResponse }
-        if decoder.hasOnlyReasoning { throw ChatError.reasoningOnly }
+        if decoder.hasOnlyReasoning && decoder.toolCalls.isEmpty && decoder.finishReason != "tool_calls" { throw ChatError.reasoningOnly }
         emit(.finished(reason: decoder.finishReason))
+        return decoder.toolCalls
     }
 
-    private func readCompletion(_ body: Data, secrets: [String], emit: (ChatStreamEvent) -> Void) throws {
+    private func readCompletion(_ body: Data, secrets: [String], emit: (ChatStreamEvent) -> Void) throws -> [ChatToolCall] {
         try Task.checkCancellation()
         try Self.checkProviderError(body, secrets: secrets)
         guard let completion = try? JSONDecoder().decode(Response.self, from: body),
               let choice = completion.choices.first else { throw ChatError.invalidResponse }
         if let reasoning = choice.message.reasoning_content, !reasoning.isEmpty { emit(.reasoningDelta(reasoning)) }
         if let content = choice.message.content, !content.isEmpty { emit(.delta(content)) }
-        if (choice.message.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        let calls = (choice.message.tool_calls ?? []).map {
+            ChatToolCall(id: $0.id ?? "", name: $0.function?.name ?? "", arguments: $0.function?.arguments ?? "")
+        }
+        guard calls.count <= 32 else { throw ChatError.invalidResponse }
+        if calls.isEmpty, choice.finish_reason != "tool_calls", (choice.message.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            !(choice.message.reasoning_content ?? "").isEmpty { throw ChatError.reasoningOnly }
         emit(.finished(reason: choice.finish_reason))
+        return calls
     }
 
     /// Performs the optional OpenAI-compatible GET /models call used by settings.
@@ -466,6 +543,7 @@ struct AIChatService: Sendable {
         struct Message: Decodable {
             let content: String?
             let reasoning_content: String?
+            let tool_calls: [ChatToolCallDelta]?
         }
     }
 }
@@ -479,6 +557,8 @@ struct ChatEventStreamDecoder {
     private var receivedBytes = 0
     private var sawReasoning = false
     private var sawAnswer = false
+    private var callsByIndex: [Int: ChatToolCall] = [:]
+    var toolCalls: [ChatToolCall] { callsByIndex.keys.sorted().compactMap { callsByIndex[$0] } }
     var hasOnlyReasoning: Bool { sawReasoning && !sawAnswer }
 
     init(secrets: [String] = []) { self.secrets = secrets }
@@ -512,6 +592,16 @@ struct ChatEventStreamDecoder {
             if let reason = choice.finish_reason { finishReason = reason }
             reasoning += choice.delta?.reasoning_content ?? ""
             text += choice.delta?.content ?? ""
+            for delta in choice.delta?.tool_calls ?? [] {
+                let index = delta.index ?? 0
+                guard (0..<32).contains(index) else { throw ChatError.invalidResponse }
+                var call = callsByIndex[index] ?? ChatToolCall()
+                call.id += delta.id ?? ""
+                call.name += delta.function?.name ?? ""
+                call.arguments += delta.function?.arguments ?? ""
+                receivedBytes += (delta.id ?? "").utf8.count + (delta.function?.name ?? "").utf8.count + (delta.function?.arguments ?? "").utf8.count
+                callsByIndex[index] = call
+            }
         }
         receivedBytes += text.utf8.count + reasoning.utf8.count
         guard receivedBytes <= AIChatService.maxResponseBytes else { throw ChatError.invalidResponse }
@@ -531,6 +621,7 @@ struct ChatEventStreamDecoder {
     private struct Delta: Decodable {
         let content: String?
         let reasoning_content: String?
+        let tool_calls: [ChatToolCallDelta]?
     }
 }
 
@@ -611,6 +702,9 @@ final class ChatSession: ObservableObject {
 
     private func startRequest(_ submitted: [ChatMessage], configuration: AIConfiguration, submittedDraft: String?) {
         guard let question = submitted.last else { return }
+        do {
+            for attachment in submitted.flatMap(\.attachments) { try configuration.validateAttachment(attachment.type) }
+        } catch { self.error = error.localizedDescription; return }
         let submittedAttachments = question.attachments
         requestID = UUID()
         let id = requestID

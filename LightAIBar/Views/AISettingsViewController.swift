@@ -30,6 +30,10 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
     private let headersView = NSTextView()
     private let allowHTTPButton = NSButton(checkboxWithTitle: String(localized: "Allow plain HTTP for this service"), target: nil, action: nil)
     private let streamingButton = NSButton(checkboxWithTitle: String(localized: "Stream answers as they arrive"), target: nil, action: nil)
+    private let reasoningPopup = CapsulePopUpButton(frame: .zero, pullsDown: false)
+    private let supportsImagesButton = NSButton(checkboxWithTitle: String(localized: "Supports image input"), target: nil, action: nil)
+    private let supportsFilesButton = NSButton(checkboxWithTitle: String(localized: "Supports file attachments"), target: nil, action: nil)
+    private let supportsToolsButton = NSButton(checkboxWithTitle: String(localized: "Supports tool calls"), target: nil, action: nil)
     private let tokenLimitPopup = CapsulePopUpButton(frame: .zero, pullsDown: false)
     private let tokenLimitField = NSTextField()
     private let systemRolePopup = CapsulePopUpButton(frame: .zero, pullsDown: false)
@@ -193,6 +197,16 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         allowHTTPButton.action = #selector(markDirty)
         streamingButton.target = self
         streamingButton.action = #selector(markDirty)
+        reasoningPopup.addItems(withTitles: [String(localized: "Hide reasoning"), String(localized: "Collapse reasoning"), String(localized: "Show reasoning")])
+        reasoningPopup.item(at: 0)?.representedObject = AIReasoningDisplayMode.hidden.rawValue
+        reasoningPopup.item(at: 1)?.representedObject = AIReasoningDisplayMode.collapsed.rawValue
+        reasoningPopup.item(at: 2)?.representedObject = AIReasoningDisplayMode.shown.rawValue
+        reasoningPopup.target = self
+        reasoningPopup.action = #selector(markDirty)
+        for control in [supportsImagesButton, supportsFilesButton, supportsToolsButton] {
+            control.target = self
+            control.action = #selector(markDirty)
+        }
 
         tokenLimitPopup.addItems(withTitles: [String(localized: "No output limit"), "max_completion_tokens", "max_tokens"])
         tokenLimitPopup.item(at: 0)?.representedObject = "none"
@@ -246,8 +260,14 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
             headersGroup,
             allowHTTPButton,
         ])
+        let capabilities = NSStackView(views: [supportsImagesButton, supportsFilesButton, supportsToolsButton])
+        capabilities.orientation = .vertical
+        capabilities.spacing = 4
         let options = SettingsFormLayout.group([
             streamingButton,
+            fieldGroup(title: String(localized: "Reasoning display"), field: reasoningPopup),
+            capabilities,
+            hint(String(localized: "Tools are optional. Only the local UTC clock is available; unknown tools are rejected and calls are limited to three rounds.")),
             fieldGroup(title: String(localized: "Output token limit"), field: tokenRow),
             advancedRow,
         ])
@@ -299,6 +319,10 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         modelField.stringValue = profile.model
         allowHTTPButton.state = profile.allowsInsecureHTTP ? .on : .off
         streamingButton.state = profile.streaming ? .on : .off
+        selectPopup(reasoningPopup, value: profile.reasoningDisplayMode.rawValue)
+        supportsImagesButton.state = profile.supportsImages ? .on : .off
+        supportsFilesButton.state = profile.supportsFiles ? .on : .off
+        supportsToolsButton.state = profile.supportsTools ? .on : .off
         selectPopup(authPopup, value: profile.authentication.rawValue)
         let tokenValue = profile.maxOutputTokens.map(String.init) ?? ""
         tokenLimitField.stringValue = tokenValue
@@ -414,7 +438,8 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
     private func draftConfiguration() throws -> AIConfiguration {
         guard let editingProfileID, settings.profiles.contains(where: { $0.id == editingProfileID }),
               let authentication = selectedValue(authPopup, as: AIAuthentication.self),
-              let systemRole = selectedValue(systemRolePopup, as: AISystemRole.self) else {
+              let systemRole = selectedValue(systemRolePopup, as: AISystemRole.self),
+              let reasoningMode = selectedValue(reasoningPopup, as: AIReasoningDisplayMode.self) else {
             throw AIServiceError.missingConfiguration
         }
         let headers = try AIConfiguration.parseHeaders(headersView.string)
@@ -469,7 +494,11 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
             tokenLimitField: tokenField,
             systemRole: systemRole,
             useExactURL: exactURL.state == .on,
-            timeoutInterval: timeout
+            timeoutInterval: timeout,
+            reasoningDisplayMode: reasoningMode,
+            supportsImages: supportsImagesButton.state == .on,
+            supportsFiles: supportsFilesButton.state == .on,
+            supportsTools: supportsToolsButton.state == .on
         )
         configuration.profileID = editingProfileID
         return configuration

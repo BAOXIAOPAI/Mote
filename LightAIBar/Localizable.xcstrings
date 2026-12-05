@@ -1,6 +1,214 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Reasoning display" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reasoning display"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "思维链显示模式"
+          }
+        }
+      }
+    },
+    "Hide reasoning" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide reasoning"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏"
+          }
+        }
+      }
+    },
+    "Collapse reasoning" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse reasoning"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "折叠"
+          }
+        }
+      }
+    },
+    "Show reasoning" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show reasoning"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开"
+          }
+        }
+      }
+    },
+    "Supports image input" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports image input"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持图片输入"
+          }
+        }
+      }
+    },
+    "Supports file attachments" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports file attachments"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持文件附件"
+          }
+        }
+      }
+    },
+    "Supports tool calls" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports tool calls"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持工具调用"
+          }
+        }
+      }
+    },
+    "Reasoning · click to expand/collapse" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reasoning · click to expand/collapse"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "思考过程（点击展开/收起）"
+          }
+        }
+      }
+    },
+    "This profile does not support image input. Choose another profile or enable images in AI settings." : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This profile does not support image input. Choose another profile or enable images in AI settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此配置不支持图片输入。请切换配置，或在 AI 设置中启用图片输入。"
+          }
+        }
+      }
+    },
+    "This profile does not support file attachments. Choose another profile or enable files in AI settings." : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This profile does not support file attachments. Choose another profile or enable files in AI settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此配置不支持文件附件。请切换配置，或在 AI 设置中启用文件附件。"
+          }
+        }
+      }
+    },
+    "The model requested tools that could not be completed. Only the local current-time tool is available; no other action was performed." : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model requested tools that could not be completed. Only the local current-time tool is available; no other action was performed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型请求的工具调用未能完成。目前仅支持本地时间工具，未执行其他操作。"
+          }
+        }
+      }
+    },
+    "The model requested a tool call, but tools are disabled for this profile. No tool was executed. Enable tool calls in AI settings or choose another model." : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model requested a tool call, but tools are disabled for this profile. No tool was executed. Enable tool calls in AI settings or choose another model."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型请求了工具调用，但此配置尚未启用工具。未执行任何工具。请在 AI 设置中启用工具调用，或切换模型。"
+          }
+        }
+      }
+    },
+    "Tools are optional. Only the local UTC clock is available; unknown tools are rejected and calls are limited to three rounds." : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tools are optional. Only the local UTC clock is available; unknown tools are rejected and calls are limited to three rounds."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具默认关闭。仅提供本地 UTC 时间工具；拒绝未知工具，最多执行三轮调用。"
+          }
+        }
+      }
+    },
   "Add attachments": {
     "localizations": {
       "en": {
