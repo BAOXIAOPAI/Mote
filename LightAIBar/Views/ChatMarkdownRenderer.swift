@@ -403,7 +403,14 @@ struct ChatMarkdownRenderer {
             case let .code(codeBlock):
                 appendCodeBlock(codeBlock, to: result)
             case let .reasoning(text):
-                appendInline(text, to: result, attributes: reasoningAttributes(from: bodyAttributes()), allowReasoning: false)
+                // Leading/trailing empty lines would add blank rows inside the surface.
+                let content = text.trimmingCharacters(in: .newlines)
+                guard !content.isEmpty else { break }
+                let start = result.length
+                appendInline(content, to: result, attributes: reasoningAttributes(from: bodyAttributes()), allowReasoning: false)
+                // TextKit treats every hard line as its own paragraph, so only the
+                // first and last lines carry the breathing room around the block.
+                applyBlockSpacing(to: result, range: NSRange(location: start, length: result.length - start), before: 9, after: 11)
             }
         }
     }
@@ -432,14 +439,19 @@ struct ChatMarkdownRenderer {
             result.append(NSAttributedString(string: codeBlock.code, attributes: codeAttributes))
         }
         if result.length > start {
-            let source = result.string as NSString
-            let first = source.paragraphRange(for: NSRange(location: start, length: 0))
-            let last = source.paragraphRange(for: NSRange(location: result.length - 1, length: 0))
-            for (range, leading) in [(first, true), (last, false)] {
-                let paragraph = (result.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
-                if leading { paragraph.paragraphSpacingBefore = 10 } else { paragraph.paragraphSpacing = 10 }
-                result.addAttribute(.paragraphStyle, value: paragraph, range: NSIntersectionRange(range, NSRange(location: start, length: result.length - start)))
-            }
+            applyBlockSpacing(to: result, range: NSRange(location: start, length: result.length - start), before: 10, after: 10)
+        }
+    }
+
+    private func applyBlockSpacing(to result: NSMutableAttributedString, range: NSRange, before: CGFloat, after: CGFloat) {
+        guard range.length > 0 else { return }
+        let source = result.string as NSString
+        let first = source.paragraphRange(for: NSRange(location: range.location, length: 0))
+        let last = source.paragraphRange(for: NSRange(location: range.location + range.length - 1, length: 0))
+        for (paragraph, leading) in [(first, true), (last, false)] {
+            let style = (result.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+            if leading { style.paragraphSpacingBefore = before } else { style.paragraphSpacing = after }
+            result.addAttribute(.paragraphStyle, value: style, range: NSIntersectionRange(paragraph, range))
         }
     }
 
@@ -469,7 +481,7 @@ struct ChatMarkdownRenderer {
                     appendInline(
                         content,
                         to: result,
-                        attributes: reasoningAttributes(from: attributes),
+                        attributes: reasoningAttributes(from: attributes, block: false),
                         allowReasoning: false
                     )
                     index = closing.upperBound
@@ -481,7 +493,7 @@ struct ChatMarkdownRenderer {
                 appendInline(
                     content,
                     to: result,
-                    attributes: reasoningAttributes(from: attributes),
+                    attributes: reasoningAttributes(from: attributes, block: false),
                     allowReasoning: false
                 )
                 return
@@ -506,8 +518,11 @@ struct ChatMarkdownRenderer {
                 var inlineCode = attributes
                 let baseFont = attributes[.font] as? NSFont ?? NSFont.systemFont(ofSize: 13)
                 inlineCode[.font] = NSFont.monospacedSystemFont(ofSize: max(10, baseFont.pointSize - 1), weight: .regular)
-                inlineCode[.foregroundColor] = NSColor.textColor
-                inlineCode[.backgroundColor] = codeBackgroundColor
+                inlineCode[.foregroundColor] = attributes[.chatReasoningSurface] == nil ? NSColor.textColor : NSColor.secondaryLabelColor
+                // Reasoning already has one continuous surface, including inline code.
+                if attributes[.chatReasoningSurface] == nil {
+                    inlineCode[.backgroundColor] = NSColor.labelColor.withAlphaComponent(0.06)
+                }
                 result.append(NSAttributedString(string: content, attributes: inlineCode))
                 index = closing.upperBound
                 literalStart = index
@@ -677,19 +692,24 @@ struct ChatMarkdownRenderer {
         ]
     }
 
-    private func reasoningAttributes(from base: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
+    private func reasoningAttributes(from base: [NSAttributedString.Key: Any], block: Bool = true) -> [NSAttributedString.Key: Any] {
         var result = base
-        let baseFont = base[.font] as? NSFont ?? NSFont.systemFont(ofSize: 13)
-        result[.font] = font(baseFont, italic: true)
+        result[.font] = NSFont.systemFont(ofSize: 12)
         result[.foregroundColor] = NSColor.secondaryLabelColor
-        result[.backgroundColor] = NSColor.controlBackgroundColor
-        if let paragraph = (base[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
-            paragraph.firstLineHeadIndent = max(paragraph.firstLineHeadIndent, 10)
-            paragraph.headIndent = max(paragraph.headIndent, 10)
-            paragraph.tailIndent = -10
-            paragraph.paragraphSpacing = 6
-            result[.paragraphStyle] = paragraph
-        }
+        result.removeValue(forKey: .backgroundColor)
+        // Both provider reasoning and inline <think> use the same TextKit surface.
+        // A distinct identity keeps separate reasoning blocks from merging.
+        result[.chatReasoningSurface] = UUID().uuidString
+        guard block else { return result }
+        result[.chatReasoningBlock] = true
+        let paragraph = (base[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+        paragraph.firstLineHeadIndent = 14
+        paragraph.headIndent = 14
+        paragraph.tailIndent = -12
+        paragraph.lineSpacing = 3
+        paragraph.paragraphSpacingBefore = 0
+        paragraph.paragraphSpacing = 0
+        result[.paragraphStyle] = paragraph
         return result
     }
 

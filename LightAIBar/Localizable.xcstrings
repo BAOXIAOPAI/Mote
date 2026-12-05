@@ -113,18 +113,18 @@
         }
       }
     },
-    "Reasoning · click to expand/collapse" : {
+    "Reasoning" : {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reasoning · click to expand/collapse"
+            "value": "Reasoning"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "思考过程（点击展开/收起）"
+            "value": "思考过程"
           }
         }
       }

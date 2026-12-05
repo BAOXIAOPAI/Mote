@@ -5,6 +5,8 @@ extension NSAttributedString.Key {
     static let chatCodeSource = NSAttributedString.Key("LightAIBar.chatCodeSource")
     static let chatQuestionSurface = NSAttributedString.Key("LightAIBar.chatQuestionSurface")
     static let chatReasoningToggle = NSAttributedString.Key("LightAIBar.chatReasoningToggle")
+    static let chatReasoningSurface = NSAttributedString.Key("LightAIBar.chatReasoningSurface")
+    static let chatReasoningBlock = NSAttributedString.Key("LightAIBar.chatReasoningBlock")
 }
 
 /// Completed turns stay intact while only the streamed tail is laid out again.
@@ -66,14 +68,19 @@ struct ChatTranscriptRenderer {
         let result = NSMutableAttributedString(attributedString: markdown.render(markdown: parts.answer,
             reasoning: visibleReasoning, reasoningDisplayMode: mode == .hidden || mode == .collapsed && !expanded ? .hidden : .shown))
         if mode == .collapsed, !combinedReasoning.isEmpty {
-            var toggleAttributes = reasoningToggleAttributes
+            var toggleAttributes = reasoningToggleAttributes(expanded: expanded)
             toggleAttributes[.chatReasoningToggle] = toggleID
-            let label = NSAttributedString(string: String(localized: "Reasoning · click to expand/collapse") + "\n", attributes: toggleAttributes)
+            var arrowAttributes = toggleAttributes
+            arrowAttributes[.foregroundColor] = NSColor.tertiaryLabelColor
+            let label = NSMutableAttributedString(string: expanded ? "▾  " : "▸  ", attributes: arrowAttributes)
+            label.append(NSAttributedString(string: String(localized: "Reasoning") + "\n", attributes: toggleAttributes))
             result.insert(label, at: 0)
         }
-        // Draw a single rounded TextKit surface per fence, not square per-line fills.
-        result.enumerateAttribute(.chatCodeSource, in: NSRange(location: 0, length: result.length)) { value, range, _ in
-            if value != nil { result.addAttribute(.backgroundColor, value: NSColor.clear, range: range) }
+        // Container surfaces are drawn once, never as opaque per-line rectangles.
+        for key in [NSAttributedString.Key.chatCodeSource, .chatReasoningSurface] {
+            result.enumerateAttribute(key, in: NSRange(location: 0, length: result.length)) { value, range, _ in
+                if value != nil { result.removeAttribute(.backgroundColor, range: range) }
+            }
         }
         if result.length > 0, !content.isEmpty {
             result.addAttribute(.chatMessageSource, value: content, range: NSRange(location: 0, length: result.length))
@@ -140,10 +147,13 @@ struct ChatTranscriptRenderer {
         }
     }
 
-    private static var reasoningToggleAttributes: [NSAttributedString.Key: Any] {
-        var values = attributes(size: 11, weight: .medium, color: .secondaryLabelColor)
-        values[.chatReasoningToggle] = true
-        values[.underlineStyle] = NSUnderlineStyle.single.rawValue
+    private static func reasoningToggleAttributes(expanded: Bool) -> [NSAttributedString.Key: Any] {
+        let values = attributes(size: 11, weight: .medium, color: .secondaryLabelColor)
+        if let paragraph = values[.paragraphStyle] as? NSMutableParagraphStyle {
+            paragraph.lineSpacing = 2
+            paragraph.paragraphSpacingBefore = 2
+            paragraph.paragraphSpacing = expanded ? 0 : 8
+        }
         return values
     }
 
@@ -200,13 +210,43 @@ final class ChatTranscriptTextView: NSTextView {
     var onReasoningToggle: ((Int) -> Void)?
 
     override func mouseDown(with event: NSEvent) {
-        let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
-        if let storage = textStorage, index >= 0, index < storage.length,
-           let identifier = storage.attribute(.chatReasoningToggle, at: index, effectiveRange: nil) as? Int {
+        if let identifier = reasoningToggle(at: convert(event.locationInWindow, from: nil)) {
             onReasoningToggle?(identifier)
             return
         }
         super.mouseDown(with: event)
+    }
+
+    /// Use the actual line fragment, not the nearest insertion index: the trailing
+    /// whitespace is clickable, but the answer and spacing below it are not.
+    func reasoningToggle(at point: NSPoint) -> Int? {
+        guard let storage = textStorage, storage.length > 0,
+              let layout = layoutManager, let container = textContainer else { return nil }
+        layout.ensureLayout(for: container)
+        let origin = textContainerOrigin
+        let local = NSPoint(x: point.x - origin.x, y: point.y - origin.y)
+        // The whole row is clickable, including empty space right of a short label.
+        guard local.x >= 0, local.x <= container.containerSize.width,
+              local.y >= 0, local.y <= layout.usedRect(for: container).maxY else { return nil }
+        let glyph = layout.glyphIndex(for: local, in: container)
+        guard glyph < layout.numberOfGlyphs else { return nil }
+        let row = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        guard row.contains(local) else { return nil }
+        let index = layout.characterIndexForGlyph(at: glyph)
+        return storage.attribute(.chatReasoningToggle, at: index, effectiveRange: nil) as? Int
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        guard let storage = textStorage, let layout = layoutManager, let container = textContainer else { return }
+        layout.ensureLayout(for: container)
+        storage.enumerateAttribute(.chatReasoningToggle, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            guard value != nil else { return }
+            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            layout.enumerateLineFragments(forGlyphRange: glyphs) { row, _, _, _, _ in
+                self.addCursorRect(row.offsetBy(dx: self.textContainerOrigin.x, dy: self.textContainerOrigin.y), cursor: .pointingHand)
+            }
+        }
     }
 
     func layoutTranscript(scrollToBottom: Bool) {
@@ -231,29 +271,86 @@ final class ChatTranscriptTextView: NSTextView {
         let visible = layout.glyphRange(forBoundingRect: rect.offsetBy(dx: -origin.x, dy: -origin.y), in: container)
         let characters = layout.characterRange(forGlyphRange: visible, actualGlyphRange: nil)
         guard characters.length > 0 else { return }
-        for key in [NSAttributedString.Key.chatQuestionSurface, .chatCodeSource] {
-            storage.enumerateAttribute(key, in: characters) { value, range, _ in
+        let cards: [(key: NSAttributedString.Key, radius: CGFloat, fill: NSColor)] = [
+            (.chatQuestionSurface, 14, NSColor.controlAccentColor.withAlphaComponent(isDarkAppearance ? 0.15 : 0.075)),
+            (.chatCodeSource, 10, NSColor(white: isDarkAppearance ? 0 : 1, alpha: isDarkAppearance ? 0.24 : 0.72)),
+        ]
+        for card in cards {
+            storage.enumerateAttribute(card.key, in: characters) { value, range, _ in
                 guard value != nil else { return }
                 // Expand to the entire surface when only a portion is scrolled into view.
                 var fullRange = NSRange()
-                _ = storage.attribute(key, at: range.location, longestEffectiveRange: &fullRange,
+                _ = storage.attribute(card.key, at: range.location, longestEffectiveRange: &fullRange,
                                       in: NSRange(location: 0, length: storage.length))
                 let glyphs = layout.glyphRange(forCharacterRange: fullRange, actualCharacterRange: nil)
                 let glyphBounds = layout.boundingRect(forGlyphRange: glyphs, in: container)
-                var surface = glyphBounds.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: 0, dy: -5)
-                surface.origin.x = origin.x
-                surface.size.width = max(0, container.containerSize.width)
-                guard surface.intersects(rect), surface.width > 0 else { return }
-                let question = key == .chatQuestionSurface
-                let color = question ? NSColor.controlAccentColor.withAlphaComponent(isDarkAppearance ? 0.15 : 0.075)
-                                     : NSColor(white: isDarkAppearance ? 0 : 1, alpha: isDarkAppearance ? 0.24 : 0.72)
-                color.setFill()
-                let path = NSBezierPath(roundedRect: surface, xRadius: question ? 14 : 10, yRadius: question ? 14 : 10)
-                path.fill()
-                NSColor.labelColor.withAlphaComponent(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0.4 : 0.09).setStroke()
-                path.lineWidth = hairlineWidth
-                path.stroke()
+                // A container with no glyph on its last paragraph must not collapse
+                // to the empty extra line fragment.
+                guard glyphBounds.height > 0 else { return }
+                var frame = glyphBounds.offsetBy(dx: origin.x, dy: origin.y)
+                frame.origin.x = origin.x
+                frame.size.width = max(0, container.containerSize.width)
+                guard frame.intersects(rect), frame.width > 0 else { return }
+                drawCard(frame, radius: card.radius, fill: card.fill)
             }
+        }
+        storage.enumerateAttribute(.chatReasoningSurface, in: characters) { value, range, _ in
+            guard value != nil else { return }
+            var fullRange = NSRange()
+            _ = storage.attribute(.chatReasoningSurface, at: range.location, longestEffectiveRange: &fullRange,
+                                  in: NSRange(location: 0, length: storage.length))
+            let glyphs = layout.glyphRange(forCharacterRange: fullRange, actualCharacterRange: nil)
+            // Whole paragraphs get one full-width quote container; a tag that shares
+            // a paragraph with answer text gets a pill around its own glyphs.
+            guard storage.attribute(.chatReasoningBlock, at: range.location, effectiveRange: nil) == nil else {
+                let glyphBounds = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                guard glyphBounds.height > 0 else { return }
+                var frame = glyphBounds.offsetBy(dx: origin.x, dy: origin.y)
+                frame.origin.x = origin.x
+                frame.size.width = max(0, container.containerSize.width)
+                guard frame.intersects(rect), frame.width > 0 else { return }
+                drawReasoningContainer(frame)
+                return
+            }
+            drawReasoningPills(glyphs, rect: rect)
+        }
+    }
+
+    private func drawCard(_ frame: NSRect, radius: CGFloat, fill: NSColor) {
+        let path = NSBezierPath(roundedRect: frame.insetBy(dx: 0, dy: -5), xRadius: radius, yRadius: radius)
+        fill.setFill()
+        path.fill()
+        NSColor.labelColor.withAlphaComponent(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0.4 : 0.09).setStroke()
+        path.lineWidth = hairlineWidth
+        path.stroke()
+    }
+
+    /// Quieter than a code card: a light translucent fill and a leading accent
+    /// bar instead of a full outline, so the answer stays the visual focus.
+    private func drawReasoningContainer(_ frame: NSRect) {
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let inset = frame.insetBy(dx: 0, dy: -5)
+        let path = NSBezierPath(roundedRect: inset, xRadius: 9, yRadius: 9)
+        NSColor(white: isDarkAppearance ? 1 : 0,
+                alpha: contrast ? (isDarkAppearance ? 0.16 : 0.1) : (isDarkAppearance ? 0.07 : 0.045)).setFill()
+        path.fill()
+        let bar = NSBezierPath(roundedRect: NSRect(x: inset.minX + 5, y: inset.minY + 7, width: 2.5, height: max(0, inset.height - 14)),
+                               xRadius: 1.25, yRadius: 1.25)
+        NSColor.controlAccentColor.withAlphaComponent(isDarkAppearance ? 0.6 : 0.5).setFill()
+        bar.fill()
+    }
+
+    private func drawReasoningPills(_ glyphs: NSRange, rect: NSRect) {
+        guard let layout = layoutManager, let container = textContainer else { return }
+        let origin = textContainerOrigin
+        NSColor(white: isDarkAppearance ? 1 : 0, alpha: isDarkAppearance ? 0.1 : 0.06).setFill()
+        layout.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, line, _ in
+            let part = NSIntersectionRange(line, glyphs)
+            guard part.length > 0 else { return }
+            let pill = layout.boundingRect(forGlyphRange: part, in: container)
+                .offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -3, dy: 1)
+            guard pill.intersects(rect), pill.width > 0, pill.height > 0 else { return }
+            NSBezierPath(roundedRect: pill, xRadius: 4, yRadius: 4).fill()
         }
     }
 
