@@ -7,7 +7,7 @@ import argparse, json, os, pathlib, plistlib, shutil, subprocess
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORK = ROOT / 'work/build-validation'
 # Separate from the Xcode build's com.baoxiaopai.LightAIBar, so the development app
-# gets its own preferences, Keychain item and Application Support folder.
+# gets its own preferences, private development credentials and Application Support folder.
 DEV_BUNDLE_ID = 'com.baoxiaopai.LightAIBar.dev'
 def run(args, **kw):
     subprocess.run([str(a) for a in args], check=True, **kw)
@@ -38,7 +38,8 @@ import PackageDescription
 let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
     products: [.executable(name: "LightAIBar", targets: ["LightAIBar"])],
     dependencies: [.package(path: "Dependencies/KeyboardShortcuts")],
-    targets: [.executableTarget(name: "LightAIBar", dependencies: [.product(name: "KeyboardShortcuts", package: "KeyboardShortcuts")]),
+    targets: [.executableTarget(name: "LightAIBar", dependencies: [.product(name: "KeyboardShortcuts", package: "KeyboardShortcuts")],
+                               swiftSettings: [.define("MOTE_LOCAL_DEVELOPMENT")]),
               .testTarget(name: "LightAIBarTests", dependencies: ["LightAIBar"])], swiftLanguageModes: [.v6])
 ''')
     environment=os.environ.copy()
@@ -81,7 +82,10 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
         resources.mkdir(parents=True,exist_ok=True); macos.mkdir(parents=True,exist_ok=True)
         shutil.copy2(binary,macos/'LightAIBar')
         info=plistlib.loads((ROOT/'LightAIBar/Info.plist').read_bytes())
-        info.update(CFBundleExecutable='LightAIBar', CFBundleIdentifier=DEV_BUNDLE_ID,
+        # Ad-hoc designated requirements contain the CDHash and cannot keep Keychain ACL
+        # trust across changed builds. Opt in only this isolated package, never the Xcode app.
+        info.update(MoteCredentialStorage='private-development-file-v1',
+                    CFBundleExecutable='LightAIBar', CFBundleIdentifier=DEV_BUNDLE_ID,
                     CFBundleName='Mote', CFBundleDisplayName='Mote',
                     CFBundleShortVersionString='1.0.0', CFBundleVersion='2', LSMinimumSystemVersion='15.0',
                     CFBundleLocalizations=['en','zh-Hans'], CFBundleIconFile='LightAIBar')

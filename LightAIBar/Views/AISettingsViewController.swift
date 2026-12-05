@@ -236,7 +236,12 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         advancedRow.distribution = .fillEqually
         advancedRow.spacing = 16
 
-        let keyHint = hint(String(localized: "Stored in Keychain per service origin. The saved value is never displayed here."))
+        let keyHint = hint(settings.usesDevelopmentCredentialFile
+            ? String(localized: "Development build: credentials are stored in a private local file, not Keychain (not encrypted). Do not use production secrets. Rebuilding keeps them.")
+            : String(localized: "Stored in Keychain per service origin. The saved value is never displayed here."))
+        let importButton = SettingsFormLayout.button(String(localized: "Import old development credentials"), target: self,
+                                                     action: #selector(importDevelopmentCredentials))
+        importButton.isHidden = !settings.usesDevelopmentCredentialFile
         let statusLabel = self.statusLabel
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         statusLabel.maximumNumberOfLines = 3
@@ -255,7 +260,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         ])
         let credentials = SettingsFormLayout.group([
             fieldGroup(title: String(localized: "API key"), field: apiKeyField, note: keyHint),
-            removeKeyButton,
+            removeKeyButton, importButton,
             fieldGroup(title: String(localized: "Authentication"), field: authPopup),
             headersGroup,
             allowHTTPButton,
@@ -418,6 +423,22 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         apiKeyField.placeholderString = String(localized: "Enter API key")
     }
 
+    @objc private func importDevelopmentCredentials() {
+        guard let editingProfileID else { return }
+        // 避免导入刷新覆盖尚未保存的密钥/请求头草稿。
+        guard !isDirty else {
+            setStatus(String(localized: "Save or discard your changes before importing old credentials."), isError: true)
+            return
+        }
+        do {
+            try settings.importDevelopmentCredentials(profileID: editingProfileID)
+            credentialAddress = nil
+            refreshCredentials()
+        } catch {
+            setStatus(error.localizedDescription, isError: true)
+        }
+    }
+
     private func refreshCredentials() {
         let address = endpointField.stringValue
         guard let editingProfileID, !address.isEmpty, !sameOrigin(credentialAddress ?? "", address) else { return }
@@ -427,10 +448,14 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
             let hasSavedKey = !credentials.key.isEmpty
             headersView.string = credentials.headers.keys.sorted().map { "\($0): \(credentials.headers[$0] ?? "")" }.joined(separator: "\n")
             removeKeyButton.isEnabled = hasSavedKey
-            apiKeyField.placeholderString = hasSavedKey ? String(localized: "Saved key in Keychain") : String(localized: "Enter API key")
+            apiKeyField.placeholderString = hasSavedKey
+                ? (settings.usesDevelopmentCredentialFile ? String(localized: "Saved key in private development file") : String(localized: "Saved key in Keychain"))
+                : String(localized: "Enter API key")
+            setStatus("")
         } catch {
             // A corrupt stored value must still be replaceable or removable.
-            if error is DecodingError { removeKeyButton.isEnabled = true }
+            if error is DecodingError || error as? AISettingsError == .developmentCredentialMigrationRequired
+                || error as? AISettingsError == .developmentCredentialReadFailed { removeKeyButton.isEnabled = true }
             setStatus(error.localizedDescription, isError: true)
         }
     }
@@ -471,6 +496,10 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
             do {
                 stored = try settings.credentials(for: address, profileID: editingProfileID)
             } catch is DecodingError where replacesKey {
+                stored = AISettings.Credentials()
+            } catch AISettingsError.developmentCredentialMigrationRequired where replacesKey {
+                stored = AISettings.Credentials()
+            } catch AISettingsError.developmentCredentialReadFailed where replacesKey {
                 stored = AISettings.Credentials()
             }
         }

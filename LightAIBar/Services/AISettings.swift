@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import LocalAuthentication
 
 enum AIAuthentication: String, CaseIterable, Codable, Sendable {
     case bearer
@@ -330,7 +331,7 @@ final class AISettings {
     var model: String { activeProfile.model }
     init(defaults: UserDefaults = .standard, keychain: (any AICredentialStore)? = nil) {
         self.defaults = defaults
-        self.keychain = keychain ?? AIKeychain()
+        self.keychain = keychain ?? AICredentialStoreFactory.makeDefault()
         legacyKeychainProfileID = UUID(uuidString: defaults.string(forKey: Keys.legacyKeychainProfile) ?? "")
         loadProfiles()
     }
@@ -350,6 +351,18 @@ final class AISettings {
         _ = try configuration.endpointURL()
         _ = try configuration.validatedHeaders()
         return configuration
+    }
+
+    var usesDevelopmentCredentialFile: Bool { keychain is AIDevelopmentCredentialStore }
+
+    /// 用户主动点击才允许旧 Keychain 授权；发送/打开设置均不调用此路径。
+    func importDevelopmentCredentials(profileID: UUID) throws {
+        guard let store = keychain as? AIDevelopmentCredentialStore,
+              profiles.contains(where: { $0.id == profileID }) else { return }
+        var accounts = keychainAccounts(profileID: profileID)
+        if profileID == legacyKeychainProfileID { accounts.append(legacyKeychainAccount) }
+        defer { for account in accounts { credentialCache.removeValue(forKey: account) } }
+        for account in accounts { try store.importLegacyCredential(account: account) }
     }
 
     struct Credentials: Codable {
@@ -408,8 +421,18 @@ final class AISettings {
         _ = try validated.endpointURL(requireAPIKey: false)
         // Preserve both the legacy key and its headers at the original origin.
         // Do not touch Keychain during initialization or change its service name.
-        if profileID == legacyKeychainProfileID {
-            let oldKey = try readCredential(account: legacyKeychainAccount)
+        let isLegacyProfile = profileID == legacyKeychainProfileID
+        var replacesBlockedLegacyKey = false
+        if isLegacyProfile {
+            let oldKey: String?
+            do {
+                oldKey = try readCredential(account: legacyKeychainAccount)
+            } catch AISettingsError.developmentCredentialMigrationRequired where apiKeyUpdate != nil {
+                // 用户明确提供了替换值，允许在不读取旧 ACL 的情况下保存新来源。
+                // 旧 Keychain 项保留不动，避免破坏正式版或后续手动导入。
+                oldKey = nil
+                replacesBlockedLegacyKey = true
+            }
             let oldValues = Credentials(key: oldKey ?? "", headers: existingProfile.customHeaders)
             if oldKey != nil || !oldValues.headers.isEmpty {
                 let oldAccount = try keychainAccount(for: existingProfile.baseURL, profileID: profileID)
@@ -418,15 +441,18 @@ final class AISettings {
                 recordKeychainAccount(oldAccount, profileID: profileID, isStored: true)
             }
             if oldKey != nil { try deleteCredential(account: legacyKeychainAccount) }
-            legacyKeychainProfileID = nil
-            defaults.removeObject(forKey: Keys.legacyKeychainProfile)
         }
         let values = Credentials(key: key, headers: configuration.customHeaders)
         let stored = !key.isEmpty || !values.headers.isEmpty
         let data = try JSONEncoder().encode(values)
-        if stored || keychainAccounts(profileID: profileID).contains(newAccount) {
+        if stored || replacesBlockedLegacyKey || keychainAccounts(profileID: profileID).contains(newAccount) {
             try storeCredential(stored ? Credentials.prefix + String(decoding: data, as: UTF8.self) : "", account: newAccount)
             recordKeychainAccount(newAccount, profileID: profileID, isStored: stored)
+        }
+        // 新凭证/删除标记落盘成功后，才结束旧单配置迁移；失败可继续导入旧值。
+        if isLegacyProfile {
+            legacyKeychainProfileID = nil
+            defaults.removeObject(forKey: Keys.legacyKeychainProfile)
         }
         var profile = AIProviderProfile(id: profileID, name: existingProfile.name, configuration: configuration)
         profile.baseURL = cleanBaseURL
@@ -591,13 +617,32 @@ protocol AICredentialStore {
     func deleteAPIKey(account: String) throws
 }
 
-private struct AIKeychain: AICredentialStore {
+struct AIKeychain: AICredentialStore {
+    var allowsUserInteraction = true
     let keychainService = (Bundle.main.bundleIdentifier ?? "com.baoxiaopai.LightAIBar") + ".ai-naming"
 
     func readAPIKey(account: String) throws -> String? {
         var query = keychainQuery(account: account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
+        // Do not allow an untrusted old development ACL to display a password prompt
+        // during send. Import is a separate, explicit user action.
+        var previousKeychainInteraction = DarwinBoolean(true)
+        if !allowsUserInteraction {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            query[kSecUseAuthenticationContext as String] = context
+            query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
+            // Legacy macOS Keychain ACLs can use an authorization prompt that is
+            // independent of LAContext. Suppress it for this synchronous read too.
+            guard SecKeychainGetUserInteractionAllowed(&previousKeychainInteraction) == errSecSuccess,
+                  SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
+                throw AISettingsError.keychainReadFailed
+            }
+        }
+        defer {
+            if !allowsUserInteraction { SecKeychainSetUserInteractionAllowed(previousKeychainInteraction.boolValue) }
+        }
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
@@ -646,9 +691,12 @@ private struct AIKeychain: AICredentialStore {
 
 }
 
-enum AISettingsError: LocalizedError {
+enum AISettingsError: LocalizedError, Equatable {
     case keychainReadFailed
     case keychainWriteFailed
+    case developmentCredentialMigrationRequired
+    case developmentCredentialReadFailed
+    case developmentCredentialWriteFailed
 
     var errorDescription: String? {
         switch self {
@@ -656,6 +704,12 @@ enum AISettingsError: LocalizedError {
             String(localized: "Could not read the API key from Keychain. Unlock your Keychain and reopen AI settings.")
         case .keychainWriteFailed:
             String(localized: "Could not save the API key to Keychain. Your settings have not been saved.")
+        case .developmentCredentialMigrationRequired:
+            String(localized: "The old development credential needs migration. In AI settings, import it once (may ask for your Mac password), or re-enter the API key and headers and save. Future development builds will not need Keychain authorization.")
+        case .developmentCredentialReadFailed:
+            String(localized: "Could not read the private development credential file. Check its permissions, or replace the key and headers in AI settings.")
+        case .developmentCredentialWriteFailed:
+            String(localized: "Could not save the private development credential file. Check its directory permissions. Your settings have not been saved.")
         }
     }
 }

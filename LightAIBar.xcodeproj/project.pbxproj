@@ -59,9 +59,11 @@
 		8FC9D4AA0B73A7CB3BF815BB /* HistorySeparatorRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6F6BB20197D6E1FEFB83E07 /* HistorySeparatorRowView.swift */; };
 		AC927D2C0AAA52AC93DC119C /* SearchPillField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31A5AFFF79B54836B051EB59 /* SearchPillField.swift */; };
 		265991A449AC1F6A8426CAD0 /* HistoryRowCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BCC471333D7B429C6C3F6F3 /* HistoryRowCell.swift */; };
+		D3C000000000000000000001 /* AIDevelopmentCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3C000000000000000000002 /* AIDevelopmentCredentialStore.swift */; };
 		E08ECE5684B0575360D69BD4 /* AISettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB69F24A2A147F8FED15B325 /* AISettings.swift */; };
 		377AD42A46863F2D3692657E /* AISettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2220C18DBE5329E47BE07601 /* AISettingsViewController.swift */; };
 		035D19A984477D6AFA36BE4C /* AIChatServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BC108A4D12416F9EBECE6CC /* AIChatServiceTests.swift */; };
+		D3C000000000000000000003 /* AIDevelopmentCredentialStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3C000000000000000000004 /* AIDevelopmentCredentialStoreTests.swift */; };
 		86BBCEE62AF71ACF2CF309EC /* ChatSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60435F4447AB7896C56D9581 /* ChatSessionTests.swift */; };
 		86A27CF48E174D444F1482FC /* AIChatService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287283BA99A1AF0EEE4836FC /* AIChatService.swift */; };
 		1DCD3815CDED19FD9F86F1AC /* AIChatViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2418DE271179CB60BCF4535A /* AIChatViewController.swift */; };
@@ -136,9 +138,11 @@
 		2BCC471333D7B429C6C3F6F3 /* HistoryRowCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryRowCell.swift; sourceTree = "<group>"; };
 		F4DB075E7D39407184808A1C /* GoogleTranslationEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleTranslationEngineTests.swift; sourceTree = "<group>"; };
 		A042F980F82A455C9A4C46F7 /* LightAIBarTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LightAIBarTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D3C000000000000000000002 /* AIDevelopmentCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIDevelopmentCredentialStore.swift; sourceTree = "<group>"; };
 		CB69F24A2A147F8FED15B325 /* AISettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISettings.swift; sourceTree = "<group>"; };
 		2220C18DBE5329E47BE07601 /* AISettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISettingsViewController.swift; sourceTree = "<group>"; };
 		4BC108A4D12416F9EBECE6CC /* AIChatServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatServiceTests.swift; sourceTree = "<group>"; };
+		D3C000000000000000000004 /* AIDevelopmentCredentialStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIDevelopmentCredentialStoreTests.swift; sourceTree = "<group>"; };
 		60435F4447AB7896C56D9581 /* ChatSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSessionTests.swift; sourceTree = "<group>"; };
 		287283BA99A1AF0EEE4836FC /* AIChatService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatService.swift; sourceTree = "<group>"; };
 		2418DE271179CB60BCF4535A /* AIChatViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatViewController.swift; sourceTree = "<group>"; };
@@ -191,6 +195,7 @@
 			children = (
 				16CDCD7ACFE8FCA2991A1CC2 /* SpeechInputService.swift */,
 				B478122BEC16AEA5AE352BF2 /* ChatAttachmentProcessor.swift */,
+				D3C000000000000000000002 /* AIDevelopmentCredentialStore.swift */,
 				CB69F24A2A147F8FED15B325 /* AISettings.swift */,
 				287283BA99A1AF0EEE4836FC /* AIChatService.swift */,
 				A17A11000000000000000002 /* AITranslationEngine.swift */,
@@ -283,6 +288,7 @@
 				B2A0192FDE574994880AD146 /* PillControlTests.swift */,
 				9217408AA4C5267F1A181F17 /* ChatIntegrationServiceTests.swift */,
 				05D5F86D4F9529DC1515D2B4 /* ChatAttachmentProcessorTests.swift */,
+				D3C000000000000000000004 /* AIDevelopmentCredentialStoreTests.swift */,
 				60435F4447AB7896C56D9581 /* ChatSessionTests.swift */,
 				CA71C0A10000000000000006 /* ChatConversationTests.swift */,
 				4BC108A4D12416F9EBECE6CC /* AIChatServiceTests.swift */,
@@ -406,6 +412,7 @@
 				C45CFE64E7F9422581EADF37 /* PillControlTests.swift in Sources */,
 				3CFFB47886F155807E7C0B59 /* ChatIntegrationServiceTests.swift in Sources */,
 				ABAFAAF975D76991171C2493 /* ChatAttachmentProcessorTests.swift in Sources */,
+				D3C000000000000000000003 /* AIDevelopmentCredentialStoreTests.swift in Sources */,
 				86BBCEE62AF71ACF2CF309EC /* ChatSessionTests.swift in Sources */,
 				CA71C0A10000000000000005 /* ChatConversationTests.swift in Sources */,
 				035D19A984477D6AFA36BE4C /* AIChatServiceTests.swift in Sources */,
@@ -426,6 +433,7 @@
 				3DE29ACCE41CBC8E76DCA52D /* ChatAttachment.swift in Sources */,
 				377AD42A46863F2D3692657E /* AISettingsViewController.swift in Sources */,
 				1DCD3815CDED19FD9F86F1AC /* AIChatViewController.swift in Sources */,
+				D3C000000000000000000001 /* AIDevelopmentCredentialStore.swift in Sources */,
 				E08ECE5684B0575360D69BD4 /* AISettings.swift in Sources */,
 				86A27CF48E174D444F1482FC /* AIChatService.swift in Sources */,
 				A17A11000000000000000001 /* AITranslationEngine.swift in Sources */,

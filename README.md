@@ -8,7 +8,7 @@
 
 ## 功能
 
-- **快问**：在菜单栏面板向已配置的 Chat Completions 服务提问，可从会话工具栏切换已保存的 Profile/模型而保留上下文。支持 HTTPS、本机免密钥服务，以及显式开启的局域网或 Tailscale HTTP 地址。支持流式逐段显示与整段 JSON 返回，回车或 `⌘Return` 发送，`Shift+Return` 换行；生成中可随时停止并保留原问题，追问默认发送完整对话上下文。会话自动保存在本机 SwiftData 历史中，可搜索、收藏、删除并恢复继续追问；API 密钥和自定义请求头按配置和服务来源保存在 macOS 钥匙串。
+- **快问**：在菜单栏面板向已配置的 Chat Completions 服务提问，可从会话工具栏切换已保存的 Profile/模型而保留上下文。支持 HTTPS、本机免密钥服务，以及显式开启的局域网或 Tailscale HTTP 地址。支持流式逐段显示与整段 JSON 返回，回车或 `⌘Return` 发送，`Shift+Return` 换行；生成中可随时停止并保留原问题，追问默认发送完整对话上下文。会话自动保存在本机 SwiftData 历史中，可搜索、收藏、删除并恢复继续追问；API 密钥和自定义请求头按配置和服务来源保存：正式版使用 macOS 钥匙串，本地开发版使用用户私有文件（见下文）。
 - **图片与文件**：快问输入框支持 `⌘V` 粘贴图片、拖放文件、点击 `+` 选图或选文件；发送前可在缩略图/文件条删除。单条最多 6 张图片，长边降采样至 2048 像素；支持 UTF-8 文本、代码、配置和原生 PDF 文本提取，单文件上限 20 MiB。不支持二进制文档、加密/禁止复制或无文本的扫描 PDF（不做 OCR）。纯文本请求仍发送字符串，含图片才使用 OpenAI 多模态数组；文本与 PDF 内容带文件名注入消息。图片能力取决于所选模型，不支持时直接显示服务端错误。
 - **语音输入**：点击麦克风开始/结束，实时转写为可编辑文本；发送、新对话、恢复历史或离开快问时结束录音。首次使用请求麦克风与语音识别权限，拒绝时显示系统设置指引。使用 Apple 原生语音识别，音频可能由 Apple 处理；AI 服务只收到转写后的文字，不收到录音。
 - **阅读与操作**：原生 Markdown（标题、加粗、斜体、列表、行内代码及围栏代码块），对话区右键可复制任意单条回答或所在代码块；服务端返回的 `reasoning_content` 以弱化样式显示并保存在本地。工具栏可重新生成最后一条回答，失败/停止不丢原回答或未发送草稿；展开/收起在 340pt 与 560pt 间切换并记忆，其他 Tab 仍使用原来的紧凑宽度。
@@ -48,7 +48,7 @@ xcodebuild -project LightAIBar.xcodeproj -scheme LightAIBar -derivedDataPath bui
 
 ### 开发版
 
-`scripts/build-local.py` 用 SwiftPM 编译同一份源码，打包成独立的开发版 `work/Mote Dev.app`（展示名为 Mote）。开发版的 bundle ID 是 `com.baoxiaopai.LightAIBar.dev`，偏好设置、钥匙串和历史库都和正式版分开。
+`scripts/build-local.py` 用 SwiftPM 编译同一份源码，打包成独立的开发版 `work/Mote Dev.app`（展示名为 Mote）。开发版的 bundle ID 是 `com.baoxiaopai.LightAIBar.dev`，偏好设置、凭证和历史库都和正式版分开。脚本专用编译标记、该 bundle ID 和包内 `MoteCredentialStorage` 标记同时满足时，才使用开发凭证文件；Xcode 正式版仍使用原有 Keychain service/account 与安全策略。
 
 ```bash
 python3 scripts/build-local.py --test      # 编译并运行全部 Swift Testing 单元测试
@@ -61,6 +61,16 @@ open "work/Mote Dev.app"
 自动化测试不能替代真实麦克风、系统权限弹窗、Apple 语音服务和指定视觉模型的端到端验收；这些需要在本机授权并配置服务后人工验证。
 
 首次运行会从 GitHub 下载固定版本的 KeyboardShortcuts 2.4.0。开发版只做了本地 ad-hoc 签名，没有发布签名和公证。如果旧的开发版还在运行，先从菜单栏退出再打开新包。
+
+#### 开发凭证与旧版迁移
+
+ad-hoc 签名的 designated requirement 绑定 CDHash；源码或包内容变化后，旧 Keychain ACL 不再信任新包。进程内缓存无法解决新进程的首次读取。本机诊断曾确认旧条目仍绑定 `LightAIBar Dev.app` 的旧 CDHash，Mote 发送时授权未获批准，配置读取失败，请求尚未发到服务端。
+
+- 本地开发版现在把 API 密钥和自定义请求头保存在 `~/Library/Application Support/com.baoxiaopai.LightAIBar.dev/development-credentials/`：目录 `0700`、文件 `0600`，原子写入，拒绝链接和不安全权限，排除系统备份。不放入 app、代码仓库或偏好设置，重新打包无需重新授权。
+- **文件未加密，只提供当前 macOS 用户边界的保护，同用户进程可读取；不要存生产密钥。** 这是开发版限定的取舍，不降低正式版 Keychain 的安全级别。自签名证书会引入本机证书/私钥管理和首次授权，不能消除已有旧 ACL 的迁移，因此未采用。
+- 已有凭证会先尝试**禁止弹窗的只读迁移**。若旧 ACL 拒绝，发送/打开设置不会弹 Mac 密码框，而会提示迁移；旧条目不会被删除或放宽 ACL，也不会被误当成空密钥。
+- 打开「AI 设置」，点击「导入旧开发版凭证」可主动授权一次（可能要求 Mac 密码），完整保留密钥和请求头；也可直接重新填写密钥与请求头后保存，完全不必授权旧 Keychain。此步骤不能在未经授权时自动读取受保护的旧密钥。导入/保存后，重启和后续重新打包均读取私有文件；删除用持久化空标记避免旧条目重新出现。
+- Profile ID、来源隔离、偏好设置键和 SwiftData 历史库路径均不变；正式版和开发版不会互相导入凭证。
 
 没有 Xcode 时，脚本需要：
 
@@ -76,7 +86,7 @@ open "work/Mote Dev.app"
 | 图片与附件原文/缩略图 | `~/Library/Application Support/com.baoxiaopai.LightAIBar/chat-attachments/<conversationID>/<attachmentID>/` |
 | API 密钥 | 钥匙串中的通用密码，服务名 `com.baoxiaopai.LightAIBar.ai-naming` |
 
-开发版把表中的 `com.baoxiaopai.LightAIBar` 换成 `com.baoxiaopai.LightAIBar.dev`。SwiftData 只保存消息和附件引用，不保存图片 base64；删除会话或清空未收藏时同步清理对应附件目录，不影响收藏会话和翻译历史。发送前移除的附件及放弃的新对话草稿也会清理，不删除用户选取的原文件。
+开发版的设置和历史把表中的 `com.baoxiaopai.LightAIBar` 换成 `com.baoxiaopai.LightAIBar.dev`；凭证使用上文的开发私有目录，不再写 Keychain。SwiftData 只保存消息和附件引用，不保存图片 base64；删除会话或清空未收藏时同步清理对应附件目录，不影响收藏会话和翻译历史。发送前移除的附件及放弃的新对话草稿也会清理，不删除用户选取的原文件。
 
 内容会发送给当前配置的 AI 服务，包括完整会话、附图与文件提取文本；请勿附加不希望发送给该服务的资料。AISettings 现有偏好设置键与 Keychain service/account 命名保持兼容。
 

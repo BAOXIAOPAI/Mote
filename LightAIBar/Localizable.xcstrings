@@ -1995,6 +1995,27 @@
       }
     }
   },
+  "Development build: credentials are stored in a private local file, not Keychain (not encrypted). Do not use production secrets. Rebuilding keeps them.": {
+    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "开发版凭证保存在本机私有文件中，不加密。请勿使用生产密钥；重编译会保留凭证。" } } }
+  },
+  "Import old development credentials": {
+    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "导入旧开发版凭证" } } }
+  },
+  "Save or discard your changes before importing old credentials.": {
+    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "请先保存或放弃当前更改，再导入旧凭证。" } } }
+  },
+  "Saved key in private development file": {
+    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "密钥已保存在开发版私有文件" } } }
+  },
+  "The old development credential needs migration. In AI settings, import it once (may ask for your Mac password), or re-enter the API key and headers and save. Future development builds will not need Keychain authorization.": {
+    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "旧开发版凭证需要迁移。请在 AI 设置中导入一次（系统可能要求输入 Mac 密码），或重新填写 API 密钥和请求头后保存。之后重编译开发版不再需要钥匙串授权。" } } }
+  },
+  "Could not read the private development credential file. Check its permissions, or replace the key and headers in AI settings.": {
+    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法读取开发版私有凭证文件。请检查文件权限，或在 AI 设置中替换密钥和请求头。" } } }
+  },
+  "Could not save the private development credential file. Check its directory permissions. Your settings have not been saved.": {
+    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法保存开发版私有凭证文件。请检查目录权限；设置尚未保存。" } } }
+  },
   "The model reached its output limit before completing the answer.": {
     "localizations": {
       "zh-Hans": {
