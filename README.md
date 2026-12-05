@@ -48,7 +48,7 @@ xcodebuild -project LightAIBar.xcodeproj -scheme LightAIBar -derivedDataPath bui
 
 ### 开发版
 
-`scripts/build-local.py` 用 SwiftPM 编译同一份源码，打包成独立的开发版 `work/Mote Dev.app`（展示名为 Mote）。开发版的 bundle ID 是 `com.baoxiaopai.LightAIBar.dev`，偏好设置、凭证和历史库都和正式版分开。脚本专用编译标记、该 bundle ID 和包内 `MoteCredentialStorage` 标记同时满足时，才使用开发凭证文件；Xcode 正式版仍使用原有 Keychain service/account 与安全策略。
+`scripts/build-local.py` 用 SwiftPM 编译同一份源码，打包成独立的开发版 `work/Mote Dev.app`（展示名为 Mote）。开发版的 bundle ID 是 `com.baoxiaopai.LightAIBar.dev`，偏好设置、凭证和历史库都和正式版分开。脚本专用编译标记、该 bundle ID 和包内 `MoteCredentialStorage` 标记同时满足时，才使用开发凭证文件；本地编译若缺少隔离标记，会明确报错而不是回退到 Keychain。Xcode 正式版仍使用原有 Keychain service/account 与安全策略。
 
 ```bash
 python3 scripts/build-local.py --test      # 编译并运行全部 Swift Testing 单元测试
@@ -68,8 +68,8 @@ ad-hoc 签名的 designated requirement 绑定 CDHash；源码或包内容变化
 
 - 本地开发版现在把 API 密钥和自定义请求头保存在 `~/Library/Application Support/com.baoxiaopai.LightAIBar.dev/development-credentials/`：目录 `0700`、文件 `0600`，原子写入，拒绝链接和不安全权限，排除系统备份。不放入 app、代码仓库或偏好设置，重新打包无需重新授权。
 - **文件未加密，只提供当前 macOS 用户边界的保护，同用户进程可读取；不要存生产密钥。** 这是开发版限定的取舍，不降低正式版 Keychain 的安全级别。自签名证书会引入本机证书/私钥管理和首次授权，不能消除已有旧 ACL 的迁移，因此未采用。
-- 已有凭证会先尝试**禁止弹窗的只读迁移**。若旧 ACL 拒绝，发送/打开设置不会弹 Mac 密码框，而会提示迁移；旧条目不会被删除或放宽 ACL，也不会被误当成空密钥。
-- 打开「AI 设置」，点击「导入旧开发版凭证」可主动授权一次（可能要求 Mac 密码），完整保留密钥和请求头；也可直接重新填写密钥与请求头后保存，完全不必授权旧 Keychain。此步骤不能在未经授权时自动读取受保护的旧密钥。导入/保存后，重启和后续重新打包均读取私有文件；删除用持久化空标记避免旧条目重新出现。
+- **开发版不再访问旧 Keychain，也不再提供导入按钮**。旧 ACL 与 CDHash 不参与设置、保存、发送、翻译、重启或重打包后的凭证读取；私有文件不存在就提示需要配置，文件损坏/权限错误则明确报错，不回退到钥匙串。已经保存的私有文件仍兼容。
+- 打开「AI 设置」，填写服务地址、模型、新申请的 API 密钥和必要请求头后保存。密钥框留空或擦空表示保留已保存值；只有勾选「移除已保存的密钥」才删除。未填写必需密钥时不报告保存成功；显式删除后会提示需要重新填入才能发送。凭证文件未加密，真实发送仍取决于服务商的 Key、模型、额度与网络状态。
 - Profile ID、来源隔离、偏好设置键和 SwiftData 历史库路径均不变；正式版和开发版不会互相导入凭证。
 
 没有 Xcode 时，脚本需要：

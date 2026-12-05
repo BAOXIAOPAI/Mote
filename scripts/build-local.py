@@ -78,6 +78,13 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
     if args.package:
         binary=WORK/'.build/debug/LightAIBar'
         app=ROOT/'work/Mote Dev.app'
+        # 不复用旧资源：严格签名也会封存残留文件，并不能证明包内容来自本次构建。
+        if app.is_symlink(): raise SystemExit('Refusing to replace a symlinked development app.')
+        if app.exists():
+            previous=plistlib.loads((app/'Contents/Info.plist').read_bytes())
+            if previous.get('CFBundleIdentifier') != DEV_BUNDLE_ID:
+                raise SystemExit('Refusing to replace an app without the isolated development bundle ID.')
+            shutil.rmtree(app)
         contents=app/'Contents'; resources=contents/'Resources'; macos=contents/'MacOS'
         resources.mkdir(parents=True,exist_ok=True); macos.mkdir(parents=True,exist_ok=True)
         shutil.copy2(binary,macos/'LightAIBar')

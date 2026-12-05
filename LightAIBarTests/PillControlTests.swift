@@ -4,6 +4,28 @@ import Testing
 
 @MainActor
 struct PillControlTests {
+    @Test func trackingOwnersRespondToAppKitObjectiveCSelectors() throws {
+        let window = HoverTestWindow()
+        let button = IconPillButton(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
+        let popup = CapsulePopUpButton(frame: NSRect(x: 0, y: 40, width: 120, height: 28), pullsDown: false)
+        let segmented = ModernSegmentedControl(labels: ["快问", "翻译"])
+        let selectors = [#selector(NSResponder.mouseEntered(with:)),
+                         #selector(NSResponder.mouseMoved(with:)), #selector(NSResponder.mouseExited(with:))]
+        for view in [button, popup, segmented] as [NSView] {
+            window.contentView?.addSubview(view)
+            let owner = try tracker(for: view)
+            for selector in selectors { try #require(owner.responds(to: selector)) }
+        }
+        let owner = try tracker(for: button)
+        window.movePointer(over: button)
+        owner.perform(selectors[0], with: try mouseEvent(.mouseEntered))
+        #expect(fillAlpha(button) > 0)
+        owner.perform(selectors[1], with: try mouseEvent(.mouseMoved, in: window))
+        window.pointer = NSPoint(x: -1, y: -1)
+        owner.perform(selectors[2], with: try mouseEvent(.mouseExited))
+        #expect(fillAlpha(button) == 0)
+    }
+
     @Test func actionButtonFillRequiresExplicitStyling() {
         _ = NSApplication.shared
         let button = IconPillButton(frame: NSRect(x: 0, y: 0, width: 28, height: 28))

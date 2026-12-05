@@ -96,8 +96,8 @@ final class StatusBarController {
     // MARK: - Actions
 
     @objc private func statusBarButtonClicked(_ sender: NSStatusBarButton) {
-        guard let event = NSApp.currentEvent else { return }
-        if event.type == .rightMouseUp {
+        // 辅助功能的 AXPress 没有 NSEvent；仍应像普通点击一样打开面板。
+        if NSApp.currentEvent?.type == .rightMouseUp {
             showContextMenu()
         } else {
             toggleStatusPanel()

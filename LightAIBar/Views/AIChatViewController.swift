@@ -211,9 +211,12 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         }
         session.objectWillChange.sink { [weak self] _ in self?.scheduleRender() }.store(in: &cancellables)
         appState.$isPanelPinned.removeDuplicates().sink { [weak self] in self?.updatePinButton(pinned: $0) }.store(in: &cancellables)
-        NotificationCenter.default.publisher(for: AISettings.didChangeNotification).sink { [weak self] _ in
-            self?.updateProfilePicker()
-            self?.scheduleRender()
+        NotificationCenter.default.publisher(for: AISettings.didChangeNotification).sink { [weak self] notification in
+            guard let self, let source = notification.object as? AISettings, source === self.settings else { return }
+            // 保存或切换后清除旧配置报错，不改草稿、会话或当前请求。
+            self.session.resetForConfigurationChange()
+            self.updateProfilePicker()
+            self.scheduleRender()
         }.store(in: &cancellables)
         NotificationCenter.default.publisher(for: NSWindow.willCloseNotification).sink { [weak self] notification in
             guard let self, let window = notification.object as? NSWindow, window === self.view.window else { return }

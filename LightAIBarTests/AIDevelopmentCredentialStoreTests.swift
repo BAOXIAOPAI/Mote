@@ -4,20 +4,6 @@ import Darwin
 import Testing
 @testable import LightAIBar
 
-@MainActor
-private final class LegacyDevelopmentCredentials: AICredentialStore {
-    var values: [String: String] = [:]
-    var reads: [String] = []
-    var deny = false
-    func readAPIKey(account: String) throws -> String? {
-        reads.append(account)
-        if deny { throw AISettingsError.keychainReadFailed }
-        return values[account]
-    }
-    func storeAPIKey(_ value: String, account: String) throws { Issue.record("Must not change old Keychain") }
-    func deleteAPIKey(account: String) throws { Issue.record("Must not delete old Keychain") }
-}
-
 @Suite(.serialized)
 @MainActor
 struct AIDevelopmentCredentialStoreTests {
@@ -25,39 +11,50 @@ struct AIDevelopmentCredentialStoreTests {
     private struct Fixture {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let domain = "AIDevelopmentCredentialStoreTests.\(UUID())"
-        let legacy = LegacyDevelopmentCredentials()
-        let interactive = LegacyDevelopmentCredentials()
         var directory: URL { root.appendingPathComponent("development-credentials") }
         var defaults: UserDefaults { UserDefaults(suiteName: domain)! }
-        func store() -> AIDevelopmentCredentialStore {
-            AIDevelopmentCredentialStore(directory: directory, legacy: legacy, interactiveLegacy: interactive)
-        }
+        func store() -> AIDevelopmentCredentialStore { AIDevelopmentCredentialStore(directory: directory) }
+        func settings() -> AISettings { AISettings(defaults: defaults, keychain: store()) }
         func cleanUp() {
             try? FileManager.default.removeItem(at: root)
             defaults.removePersistentDomain(forName: domain)
         }
     }
 
-    @Test func productionAndUnmarkedBundlesNeverOptIntoFileStorage() {
-        for id in [nil, "com.baoxiaopai.LightAIBar", "com.example.Other.dev"] {
-            #expect(!AICredentialStoreFactory.usesDevelopmentFile(bundleID: id, marker: AICredentialStoreFactory.storageMarker))
-        }
-        for marker in [nil, "", "incorrect"] {
-            #expect(!AICredentialStoreFactory.usesDevelopmentFile(bundleID: AICredentialStoreFactory.developmentBundleID, marker: marker))
-        }
-        // 测试宿主没有开发包标记，不能误用用户的凭证文件。
-        #expect(AICredentialStoreFactory.makeDefault() is AIKeychain)
-    }
+    private let config = AIConfiguration(baseURL: "https://example.invalid/v1", model: "fixture-model", apiKey: "")
 
-    @Test func realFilesPersistAcrossNewInstancesWithPrivateModesAndNoSecretsInNames() throws {
+    @Test func factoryFailsClosedForMispackagedLocalBuildsAndKeepsReleaseIsolated() throws {
         let f = Fixture()
         defer { f.cleanUp() }
-        let account = "profile-A:https://example.invalid"
+        let isLocal = AICredentialStoreFactory.usesDevelopmentFile(
+            bundleID: AICredentialStoreFactory.developmentBundleID, marker: AICredentialStoreFactory.storageMarker)
+        for id in [nil, "com.baoxiaopai.LightAIBar", "com.example.Other.dev"] {
+            #expect(!AICredentialStoreFactory.usesDevelopmentFile(bundleID: id, marker: AICredentialStoreFactory.storageMarker))
+            let store = AICredentialStoreFactory.makeDefault(bundleID: id, marker: AICredentialStoreFactory.storageMarker,
+                                                            applicationSupportDirectory: f.root)
+            if isLocal {
+                #expect(store is UnavailableDevelopmentCredentialStore)
+                #expect(throws: AISettingsError.developmentBundleInvalid) { try store.readAPIKey(account: "fixture") }
+                #expect(throws: AISettingsError.developmentBundleInvalid) { try store.storeAPIKey("fixture", account: "fixture") }
+            } else { #expect(store is AIKeychain) } // 正式编译只检查类型，不触碰用户 Keychain。
+        }
+        for marker in [nil, "", "incorrect"] {
+            let store = AICredentialStoreFactory.makeDefault(bundleID: AICredentialStoreFactory.developmentBundleID,
+                                                            marker: marker, applicationSupportDirectory: f.root)
+            #expect(isLocal ? store is UnavailableDevelopmentCredentialStore : store is AIKeychain)
+        }
+        let store = AICredentialStoreFactory.makeDefault(bundleID: AICredentialStoreFactory.developmentBundleID,
+            marker: AICredentialStoreFactory.storageMarker, applicationSupportDirectory: f.root)
+        #expect(isLocal ? store is AIDevelopmentCredentialStore : store is AIKeychain)
+    }
+
+    @Test func filesPersistAcrossInstancesWithPrivateModesAndNoSecretsInNames() throws {
+        let f = Fixture()
+        defer { f.cleanUp() }
         let store = f.store()
-        try store.storeAPIKey("fixture-key-and-header", account: account)
-        f.legacy.deny = true // 模拟新 CDHash 已不受旧 ACL 信任。
-        #expect(try f.store().readAPIKey(account: account) == "fixture-key-and-header")
-        #expect(f.legacy.reads.isEmpty)
+        #expect(try store.readAPIKey(account: "missing") == nil)
+        try store.storeAPIKey("fixture-key-and-header", account: "profile-A:https://example.invalid")
+        #expect(try f.store().readAPIKey(account: "profile-A:https://example.invalid") == "fixture-key-and-header")
         let files = try FileManager.default.contentsOfDirectory(at: f.directory, includingPropertiesForKeys: nil)
         #expect(files.count == 1)
         #expect(files[0].lastPathComponent.count == 69)
@@ -67,55 +64,10 @@ struct AIDevelopmentCredentialStoreTests {
         #expect((dirAttrs[.posixPermissions] as? NSNumber)?.intValue == 0o700)
         #expect((fileAttrs[.posixPermissions] as? NSNumber)?.intValue == 0o600)
         #expect(try f.directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
-        try store.storeAPIKey("updated", account: account)
-        #expect(try f.store().readAPIKey(account: account) == "updated")
-        #expect(try FileManager.default.contentsOfDirectory(atPath: f.directory.path).count == 1)
-    }
-
-    @Test func silentMigrationPersistsKeyAndHeadersAndNeverChangesOldItem() throws {
-        let f = Fixture()
-        defer { f.cleanUp() }
-        let value = AISettings.Credentials.prefix + String(decoding: try JSONEncoder().encode(
-            AISettings.Credentials(key: "fixture-key", headers: ["X-Tenant": "fixture-header"])), as: UTF8.self)
-        f.legacy.values["account"] = value
-        #expect(try f.store().readAPIKey(account: "account") == value)
-        f.legacy.deny = true
-        #expect(try f.store().readAPIKey(account: "account") == value)
-        #expect(f.legacy.reads == ["account"])
-        #expect(f.interactive.reads.isEmpty)
-        #expect(f.legacy.values["account"] == value)
-    }
-
-    @Test func deniedMigrationDoesNotPromptOrBecomeMissingAndExplicitImportIsOneTime() throws {
-        let f = Fixture()
-        defer { f.cleanUp() }
-        f.legacy.deny = true
-        for _ in 0..<3 {
-            #expect(throws: AISettingsError.developmentCredentialMigrationRequired) {
-                try f.store().readAPIKey(account: "account")
-            }
-        }
-        #expect(f.interactive.reads.isEmpty)
-        f.interactive.values["account"] = "fixture-imported"
-        try f.store().importLegacyCredential(account: "account")
-        try f.store().importLegacyCredential(account: "account")
-        #expect(try f.store().readAPIKey(account: "account") == "fixture-imported")
-        #expect(f.interactive.reads == ["account"])
-    }
-
-    @Test func deletionsAndMissingItemsCannotResurrectOldSecretsAfterRelaunch() throws {
-        let f = Fixture()
-        defer { f.cleanUp() }
-        f.legacy.values["deleted"] = "old-fixture"
-        try f.store().deleteAPIKey(account: "deleted")
-        #expect(try f.store().readAPIKey(account: "deleted") == nil)
-        try f.store().importLegacyCredential(account: "deleted")
-        #expect(f.interactive.reads.isEmpty)
-        #expect(try f.store().readAPIKey(account: "missing") == nil)
-        f.legacy.deny = true
-        #expect(try f.store().readAPIKey(account: "missing") == nil)
-        #expect(f.legacy.reads == ["missing"])
-        #expect(f.legacy.values["deleted"] == "old-fixture")
+        try store.deleteAPIKey(account: "profile-A:https://example.invalid")
+        #expect(try f.store().readAPIKey(account: "profile-A:https://example.invalid") == nil)
+        try store.storeAPIKey("replacement", account: "profile-A:https://example.invalid")
+        #expect(try f.store().readAPIKey(account: "profile-A:https://example.invalid") == "replacement")
     }
 
     @Test func unsafeDirectoryAndSymlinkOrReadableCredentialFailClosed() throws {
@@ -131,86 +83,225 @@ struct AIDevelopmentCredentialStoreTests {
         try Data("\"outside-fixture\"".utf8).write(to: outside)
         try FileManager.default.createSymbolicLink(at: file, withDestinationURL: outside)
         #expect(throws: AISettingsError.developmentCredentialReadFailed) { try store.readAPIKey(account: "account") }
-        // 写入以 rename 替换链接，不追随链接覆盖其他文件。
         try store.storeAPIKey("replacement", account: "account")
         #expect(try String(contentsOf: outside, encoding: .utf8) == "\"outside-fixture\"")
         #expect(try f.store().readAPIKey(account: "account") == "replacement")
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f.directory.path)
         #expect(throws: AISettingsError.developmentCredentialWriteFailed) { try store.readAPIKey(account: "account") }
-        #expect(f.legacy.reads.isEmpty)
     }
 
-    @Test func writeFailureDoesNotReturnOrCacheUnpersistedMigratedCredential() throws {
+    @Test func profilesOriginsAndHeadersStayIsolatedAcrossRelaunchAndDeletion() throws {
         let f = Fixture()
         defer { f.cleanUp() }
-        f.legacy.values["account"] = "fixture"
-        try FileManager.default.createDirectory(at: f.directory, withIntermediateDirectories: true)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f.directory.path)
-        #expect(throws: AISettingsError.developmentCredentialWriteFailed) { try f.store().readAPIKey(account: "account") }
-        #expect(f.legacy.reads.isEmpty)
-    }
-
-    @Test func profilesOriginsAndHeadersStayCompatibleAcrossRelaunchAndDeletion() throws {
-        let f = Fixture()
-        defer { f.cleanUp() }
-        let original = AISettings(defaults: f.defaults, keychain: f.store())
+        let original = f.settings()
         let first = original.activeProfileID
-        let config = AIConfiguration(baseURL: "https://example.invalid/v1", model: "fixture-model", apiKey: "",
-                                     customHeaders: ["X-Tenant": "fixture-header"])
-        try original.save(configuration: config, apiKeyUpdate: "fixture-key")
+        var withHeaders = config
+        withHeaders.customHeaders = ["X-Tenant": "fixture-header"]
+        try original.save(configuration: withHeaders, apiKeyUpdate: "fixture-key")
         let other = AIConfiguration(baseURL: "https://other.invalid/v1", model: "other-model", apiKey: "")
         try original.save(configuration: other, apiKeyUpdate: "other-fixture")
         let second = original.addProfile(name: "Second")
         try original.save(configuration: config, apiKeyUpdate: "second-fixture")
-        f.legacy.deny = true
-        let restored = AISettings(defaults: f.defaults, keychain: f.store())
+        let restored = f.settings()
         #expect(restored.activeProfileID == second)
         #expect(try restored.configuration().apiKey == "second-fixture")
         #expect(try restored.configuration(profileID: first).apiKey == "other-fixture")
-        #expect(try restored.credentials(for: config.baseURL, profileID: first).headers == config.customHeaders)
+        #expect(try restored.credentials(for: config.baseURL, profileID: first).headers == withHeaders.customHeaders)
         try restored.deleteProfile(first)
-        #expect(try AISettings(defaults: f.defaults, keychain: f.store()).configuration().apiKey == "second-fixture")
+        #expect(try f.settings().configuration().apiKey == "second-fixture")
         #expect(!String(decoding: f.defaults.data(forKey: "aiNaming.profiles")!, as: UTF8.self).contains("fixture-key"))
     }
 
-    @Test(arguments: [false, true], [false, true])
-    func settingsUICanReplaceBlockedLegacyCredentialWithoutAuthorization(legacySingleKey: Bool, remove: Bool) throws {
+    @Test(arguments: [false, true])
+    func staleLegacyMetadataAndMissingLocalFilesDoNotBlockNewKey(legacySingleKey: Bool) throws {
+        let f = Fixture()
+        defer { f.cleanUp() }
+        if legacySingleKey {
+            f.defaults.set(config.baseURL, forKey: "aiNaming.baseURL")
+            f.defaults.set(config.model, forKey: "aiNaming.model")
+        } else {
+            let profile = AIProviderProfile(name: "Existing", configuration: config)
+            f.defaults.set(try JSONEncoder().encode([profile]), forKey: "aiNaming.profiles")
+            f.defaults.set(["ai-naming-api-key@\(profile.id.uuidString):https://example.invalid"],
+                           forKey: "aiNaming.keychainAccounts.\(profile.id.uuidString)")
+        }
+        let settings = f.settings()
+        #expect(throws: AIServiceError.missingConfiguration) { try settings.configuration() }
+        try settings.save(configuration: config, apiKeyUpdate: "fixture-key")
+        #expect(try settings.configuration().apiKey == "fixture-key")
+        #expect(try f.settings().configuration().apiKey == "fixture-key")
+    }
+
+    @Test func failedWriteDoesNotPublishNewProfileOrCacheUncommittedKey() throws {
+        let f = Fixture()
+        defer { f.cleanUp() }
+        let settings = f.settings()
+        try settings.save(configuration: config, apiKeyUpdate: "fixture-key")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f.directory.path)
+        var edited = config
+        edited.streaming = false
+        #expect(throws: AISettingsError.developmentCredentialWriteFailed) {
+            try settings.save(configuration: edited, apiKeyUpdate: "not-saved")
+        }
+        #expect(settings.profiles[0].streaming)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: f.directory.path)
+        #expect(try settings.configuration().apiKey == "fixture-key")
+        #expect(try f.settings().configuration().apiKey == "fixture-key")
+    }
+
+    @Test func settingsFirstSaveReopenAndRestartSendThroughRealTransport() async throws {
         _ = NSApplication.shared
         let f = Fixture()
         defer { f.cleanUp() }
-        let config = AIConfiguration(baseURL: "https://example.invalid/v1", model: "m", apiKey: "", authentication: .none)
-        let profile = AIProviderProfile(name: "Existing", configuration: config)
-        f.defaults.set(try JSONEncoder().encode([profile]), forKey: "aiNaming.profiles")
-        f.defaults.set(profile.id.uuidString, forKey: "aiNaming.activeProfile")
-        f.defaults.set(["ai-naming-api-key@\(profile.id.uuidString):https://example.invalid"],
-                       forKey: "aiNaming.keychainAccounts.\(profile.id.uuidString)")
-        if legacySingleKey {
-            f.defaults.removeObject(forKey: "aiNaming.profiles")
-            f.defaults.set(config.baseURL, forKey: "aiNaming.baseURL")
-            f.defaults.set(config.model, forKey: "aiNaming.model")
-            f.defaults.set("none", forKey: "aiNaming.authentication")
-        }
-        f.legacy.deny = true
-        let settings = AISettings(defaults: f.defaults, keychain: f.store())
-        #expect(throws: AISettingsError.developmentCredentialMigrationRequired) { try settings.configuration() }
+        let settings = f.settings()
         let controller = AISettingsViewController(settings: settings)
-        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap { descendants($0) } }
         let controls = descendants(controller.view)
-        if remove {
-            let button = try #require(controls.compactMap { $0 as? NSButton }.first {
-                $0.title == String(localized: "Remove saved key")
-            })
-            #expect(button.isEnabled)
-            button.performClick(nil)
-        } else {
-            let field = try #require(controls.compactMap { $0 as? NSSecureTextField }.first)
-            field.stringValue = "new-fixture"
-            controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
-        }
+        let endpoint = try #require(controls.compactMap { $0 as? NSTextField }.first { $0.placeholderString == "https://api.example.com/v1" })
+        endpoint.stringValue = " \nhttps://example.invalid/v1 \n"
+        controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: endpoint))
+        controller.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: endpoint))
+        let model = try #require(controls.compactMap { $0 as? NSTextField }.first { $0.placeholderString == String(localized: "Model ID or deployment name") })
+        model.stringValue = config.model
+        let key = try #require(controls.compactMap { $0 as? NSSecureTextField }.first)
+        key.stringValue = "fixture-key"
+        controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: key))
         let save = try #require(controls.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") })
         save.performClick(nil)
-        #expect(try settings.configuration().apiKey == (remove ? "" : "new-fixture"))
-        #expect(try AISettings(defaults: f.defaults, keychain: f.store()).configuration().apiKey == (remove ? "" : "new-fixture"))
-        #expect(f.interactive.reads.isEmpty)
+        #expect(try settings.configuration().apiKey == "fixture-key")
+        #expect(key.stringValue.isEmpty)
+        let reopened = AISettingsViewController(settings: settings)
+        let reopenedKey = try #require(descendants(reopened.view).compactMap { $0 as? NSSecureTextField }.first)
+        #expect(reopenedKey.stringValue.isEmpty)
+        #expect(reopenedKey.placeholderString == String(localized: "Saved key in private development file"))
+        let sessionConfiguration = URLSessionConfiguration.ephemeral
+        sessionConfiguration.protocolClasses = [DevelopmentCredentialURLProtocol.self]
+        let urlSession = URLSession(configuration: sessionConfiguration)
+        defer { urlSession.invalidateAndCancel() }
+        let service = AIChatService(session: urlSession)
+        // 同进程缓存和新实例磁盘读取均走完整请求构建、鉴权头和响应解析。
+        for instance in [settings, f.settings()] {
+            let answer = try await service.reply(to: [.init(role: "user", content: "local fixture")], configuration: instance.configuration())
+            #expect(answer == "OK")
+            let snapshot = AITranslationEngine.ProfileSnapshot(settings: instance, pinnedID: nil)
+            #expect(try snapshot.resolve(in: instance).apiKey == "fixture-key")
+        }
     }
+
+    @Test func blankReplacementPreservesSavedKeyAndTypingNewKeyCancelsRemoval() throws {
+        _ = NSApplication.shared
+        let f = Fixture()
+        defer { f.cleanUp() }
+        let settings = f.settings()
+        try settings.save(configuration: config, apiKeyUpdate: "fixture-key")
+        let controller = AISettingsViewController(settings: settings)
+        let controls = descendants(controller.view)
+        let key = try #require(controls.compactMap { $0 as? NSSecureTextField }.first)
+        let save = try #require(controls.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") })
+        for value in ["replacement", "", " \n"] {
+            key.stringValue = value
+            controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: key))
+        }
+        save.performClick(nil)
+        #expect(try f.settings().configuration().apiKey == "fixture-key")
+        let remove = try #require(controls.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Remove saved key") })
+        remove.performClick(nil)
+        key.stringValue = "new-fixture"
+        controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: key))
+        #expect(remove.state == .off)
+        save.performClick(nil)
+        #expect(try f.settings().configuration().apiKey == "new-fixture")
+        remove.performClick(nil)
+        save.performClick(nil)
+        #expect(throws: AIServiceError.missingConfiguration) { try settings.configuration() }
+        #expect(controls.compactMap { $0 as? NSTextField }.contains { $0.stringValue == String(localized: "Saved without an API key. Enter a key before sending with this profile.") })
+    }
+
+    @Test func firstRemoteSaveWithoutKeyIsNotReportedAsSuccessAndCorruptFileCanBeReplaced() throws {
+        _ = NSApplication.shared
+        let f = Fixture()
+        defer { f.cleanUp() }
+        let settings = f.settings()
+        try settings.save(configuration: config, apiKeyUpdate: nil) // 允许存未完成草稿的底层 API。
+        let controller = AISettingsViewController(settings: settings)
+        let controls = descendants(controller.view)
+        let save = try #require(controls.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") })
+        save.performClick(nil)
+        #expect(controls.compactMap { $0 as? NSTextField }.contains { $0.stringValue == AIServiceError.missingConfiguration.localizedDescription })
+        try settings.save(configuration: config, apiKeyUpdate: "fixture-key")
+        let file = try #require(FileManager.default.contentsOfDirectory(at: f.directory, includingPropertiesForKeys: nil).first)
+        try Data("broken-json".utf8).write(to: file)
+        let restarted = f.settings()
+        #expect(throws: AISettingsError.developmentCredentialReadFailed) { try restarted.configuration() }
+        let repair = AISettingsViewController(settings: restarted)
+        let repairControls = descendants(repair.view)
+        let key = try #require(repairControls.compactMap { $0 as? NSSecureTextField }.first)
+        key.stringValue = "replacement"
+        repair.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: key))
+        try #require(repairControls.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") }).performClick(nil)
+        #expect(try f.settings().configuration().apiKey == "replacement")
+    }
+
+    @Test func typedKeyIsSavedWithoutEditCallbackAndNeverSilentlyDropped() throws {
+        _ = NSApplication.shared
+        let f = Fixture()
+        defer { f.cleanUp() }
+        let settings = f.settings()
+        try settings.save(configuration: config, apiKeyUpdate: "fixture-key")
+        let controller = AISettingsViewController(settings: settings)
+        let controls = descendants(controller.view)
+        let endpoint = try #require(controls.compactMap { $0 as? NSTextField }.first { $0.placeholderString == "https://api.example.com/v1" })
+        let key = try #require(controls.compactMap { $0 as? NSSecureTextField }.first)
+        let save = try #require(controls.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") })
+        let status = controls.compactMap { $0 as? NSTextField }
+
+        // 粘贴、自动填充和辅助功能写入不一定触发 controlTextDidChange；保存必须以输入框内容为准。
+        key.stringValue = " pasted-fixture \n"
+        save.performClick(nil)
+        #expect(try f.settings().configuration().apiKey == "pasted-fixture")
+        #expect(key.stringValue.isEmpty)
+
+        // 换了服务地址后留下的旧密钥不能被悄悄丢弃，也不能存到新地址上。
+        key.stringValue = "old-origin-fixture"
+        controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: key))
+        endpoint.stringValue = "https://other.invalid/v1"
+        controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: endpoint))
+        controller.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: endpoint))
+        #expect(key.stringValue == "old-origin-fixture")
+        save.performClick(nil)
+        #expect(status.contains { $0.stringValue == AISettingsError.apiKeyOriginMismatch.localizedDescription })
+        #expect(try f.settings().configuration().baseURL == config.baseURL)
+        #expect(try f.settings().configuration().apiKey == "pasted-fixture")
+
+        // 用户清空输入框后保存会被拒绝并说明原因；旧地址和旧密钥都不受影响。
+        key.stringValue = ""
+        save.performClick(nil)
+        #expect(status.contains { $0.stringValue == AIServiceError.missingConfiguration.localizedDescription })
+        #expect(try f.settings().configuration().baseURL == config.baseURL)
+        #expect(try f.settings().configuration().apiKey == "pasted-fixture")
+
+        // 为新地址重新键入密钥（真实键入会记录新的来源）后即可保存并用于发送。
+        key.stringValue = "other-origin-fixture"
+        controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: key))
+        save.performClick(nil)
+        #expect(try f.settings().configuration().baseURL == "https://other.invalid/v1")
+        #expect(try f.settings().configuration().apiKey == "other-origin-fixture")
+        #expect(try f.settings().credentials(for: config.baseURL, profileID: settings.activeProfileID).key == "pasted-fixture")
+    }
+
+    private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+}
+
+private final class DevelopmentCredentialURLProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        #expect(request.url?.host == "example.invalid")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-key")
+        #expect(request.httpMethod == "POST")
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

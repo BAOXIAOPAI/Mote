@@ -9,6 +9,31 @@ import Testing
 // Keep SharedEnvironment mutations in the existing serialized history/UI suite.
 @MainActor
 extension ChatConversationTests {
+    @Test func savingValidConfigurationClearsOldErrorAndAllowsResendingDraft() async throws {
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        var config = AIConfiguration(baseURL: "https://example.invalid/v1", model: "fixture", apiKey: "")
+        try fixture.settings.save(configuration: config, apiKeyUpdate: nil)
+        let chat = fixture.controller()
+        let input = try #require(uiDescendants(chat.view).compactMap { $0 as? ChatInputTextView }.first)
+        input.string = "keep this question"
+        chat.textDidChange(Notification(name: NSText.didChangeNotification, object: input))
+        #expect(chat.handleSubmitShortcut())
+        #expect(fixture.session.error == AIServiceError.missingConfiguration.localizedDescription)
+        #expect(!fixture.session.isSending)
+        #expect(fixture.session.draft == "keep this question")
+        config.authentication = .none
+        try fixture.settings.save(configuration: config, apiKeyUpdate: nil)
+        #expect(fixture.session.error == nil)
+        #expect(fixture.session.draft == "keep this question")
+        let send = try #require(uiDescendants(chat.view).compactMap { $0 as? NSButton }.first { $0.toolTip == String(localized: "Send") })
+        try await waitForChatUI { send.isEnabled && input.isEditable }
+        send.performClick(nil)
+        try await waitForChatUI { !fixture.session.isSending && fixture.session.messages.count == 2 }
+        #expect(fixture.session.messages.first?.content == "keep this question")
+        try await waitForChatUI { input.isEditable && !send.isEnabled }
+    }
+
     @Test func attachmentPasteKeepsPlainTextAndPersistsThumbnailReferences() async throws {
         let fixture = try ChatUIFixture()
         defer { fixture.close() }

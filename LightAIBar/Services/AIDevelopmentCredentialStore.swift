@@ -2,7 +2,8 @@ import Foundation
 import CryptoKit
 import Darwin
 
-/// 仅 build-local.py 的独立开发包启用。正式版无论如何签名都继续使用 Keychain。
+/// 本地编译只允许独立开发包使用私有文件；标记缺失时拒绝操作，绝不回退到 Keychain。
+/// 正式版的编译、service/account 和安全策略保持不变。
 @MainActor
 enum AICredentialStoreFactory {
     static let developmentBundleID = "com.baoxiaopai.LightAIBar.dev"
@@ -16,52 +17,59 @@ enum AICredentialStoreFactory {
 #endif
     }
 
-    static func makeDefault() -> any AICredentialStore {
-        guard usesDevelopmentFile(bundleID: Bundle.main.bundleIdentifier,
-                                 marker: Bundle.main.object(forInfoDictionaryKey: "MoteCredentialStorage") as? String) else {
-            return AIKeychain()
+    static func makeDefault(
+        bundleID: String? = Bundle.main.bundleIdentifier,
+        marker: String? = Bundle.main.object(forInfoDictionaryKey: "MoteCredentialStorage") as? String,
+        applicationSupportDirectory: URL? = nil
+    ) -> any AICredentialStore {
+#if MOTE_LOCAL_DEVELOPMENT
+        guard usesDevelopmentFile(bundleID: bundleID, marker: marker) else {
+            return UnavailableDevelopmentCredentialStore()
         }
-        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let base = applicationSupportDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return AIDevelopmentCredentialStore(directory: base
             .appendingPathComponent(developmentBundleID, isDirectory: true)
-            .appendingPathComponent("development-credentials", isDirectory: true)
-        return AIDevelopmentCredentialStore(directory: directory,
-            legacy: AIKeychain(allowsUserInteraction: false), interactiveLegacy: AIKeychain())
+            .appendingPathComponent("development-credentials", isDirectory: true))
+#else
+        return AIKeychain()
+#endif
     }
 }
 
-/// 开发凭证明文只保存在用户私有目录（0700）内的文件（0600），不进入 app/work/偏好设置。
-/// 文件名只含 account 的哈希；空字符串是删除标记，防止重新导入已删除的旧凭证。
-/// 旧 Keychain 只读、不改 ACL、不删除；普通读取严禁弹窗，显式导入才允许一次授权。
+@MainActor
+struct UnavailableDevelopmentCredentialStore: AICredentialStore {
+    func readAPIKey(account: String) throws -> String? { throw AISettingsError.developmentBundleInvalid }
+    func storeAPIKey(_ value: String, account: String) throws { throw AISettingsError.developmentBundleInvalid }
+    func deleteAPIKey(account: String) throws { throw AISettingsError.developmentBundleInvalid }
+}
+
+/// 仅访问用户私有目录（0700）中的文件（0600），不导入、不回退、不读写任何 Keychain。
+/// 文件名只含 account 的哈希；兼容旧版 JSON 字符串和空字符串删除标记。
 @MainActor
 final class AIDevelopmentCredentialStore: AICredentialStore {
     let directory: URL
-    private let legacy: any AICredentialStore
-    private let interactiveLegacy: any AICredentialStore
 
-    init(directory: URL, legacy: any AICredentialStore, interactiveLegacy: any AICredentialStore) {
-        self.directory = directory
-        self.legacy = legacy
-        self.interactiveLegacy = interactiveLegacy
-    }
+    init(directory: URL) { self.directory = directory }
 
     func readAPIKey(account: String) throws -> String? {
-        if let value = try readLocal(account: account) { return value.isEmpty ? nil : value }
-        let value: String?
-        do {
-            value = try legacy.readAPIKey(account: account)
-        } catch {
-            throw AISettingsError.developmentCredentialMigrationRequired
+        let directoryFD = try openDirectory()
+        defer { close(directoryFD) }
+        let fd = openat(directoryFD, filename(account), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        if fd < 0 && errno == ENOENT { return nil }
+        guard fd >= 0 else { throw AISettingsError.developmentCredentialReadFailed }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_uid == geteuid(), info.st_mode & 0o077 == 0, info.st_nlink == 1 else {
+            throw AISettingsError.developmentCredentialReadFailed
         }
-        // 先持久化再返回；下一进程/下一次打包不会再访问此 Keychain item。
-        try storeAPIKey(value ?? "", account: account)
-        return value
-    }
-
-    func importLegacyCredential(account: String) throws {
-        // 不覆盖已经保存或明确删除的开发凭证。
-        guard try readLocal(account: account) == nil else { return }
-        let value = try interactiveLegacy.readAPIKey(account: account)
-        try storeAPIKey(value ?? "", account: account)
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        do {
+            let value = try JSONDecoder().decode(String.self, from: handle.readToEnd() ?? Data())
+            return value.isEmpty ? nil : value
+        } catch {
+            throw AISettingsError.developmentCredentialReadFailed
+        }
     }
 
     func deleteAPIKey(account: String) throws {
@@ -74,7 +82,11 @@ final class AIDevelopmentCredentialStore: AICredentialStore {
 
     private func openDirectory() throws -> Int32 {
         let fm = FileManager.default
-        try fm.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            try fm.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
+        } catch {
+            throw AISettingsError.developmentCredentialWriteFailed
+        }
         guard mkdir(directory.path, 0o700) == 0 || errno == EEXIST else {
             throw AISettingsError.developmentCredentialWriteFailed
         }
@@ -95,26 +107,6 @@ final class AIDevelopmentCredentialStore: AICredentialStore {
             throw AISettingsError.developmentCredentialWriteFailed
         }
         return fd
-    }
-
-    private func readLocal(account: String) throws -> String? {
-        let directoryFD = try openDirectory()
-        defer { close(directoryFD) }
-        let fd = openat(directoryFD, filename(account), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        if fd < 0 && errno == ENOENT { return nil }
-        guard fd >= 0 else { throw AISettingsError.developmentCredentialReadFailed }
-        defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_uid == geteuid(), info.st_mode & 0o077 == 0, info.st_nlink == 1 else {
-            throw AISettingsError.developmentCredentialReadFailed
-        }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
-        do {
-            return try JSONDecoder().decode(String.self, from: handle.readToEnd() ?? Data())
-        } catch {
-            throw AISettingsError.developmentCredentialReadFailed
-        }
     }
 
     func storeAPIKey(_ value: String, account: String) throws {

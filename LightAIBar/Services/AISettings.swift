@@ -355,16 +355,6 @@ final class AISettings {
 
     var usesDevelopmentCredentialFile: Bool { keychain is AIDevelopmentCredentialStore }
 
-    /// 用户主动点击才允许旧 Keychain 授权；发送/打开设置均不调用此路径。
-    func importDevelopmentCredentials(profileID: UUID) throws {
-        guard let store = keychain as? AIDevelopmentCredentialStore,
-              profiles.contains(where: { $0.id == profileID }) else { return }
-        var accounts = keychainAccounts(profileID: profileID)
-        if profileID == legacyKeychainProfileID { accounts.append(legacyKeychainAccount) }
-        defer { for account in accounts { credentialCache.removeValue(forKey: account) } }
-        for account in accounts { try store.importLegacyCredential(account: account) }
-    }
-
     struct Credentials: Codable {
         static let prefix = "credentials-v1\n"
         var key = ""
@@ -427,9 +417,8 @@ final class AISettings {
             let oldKey: String?
             do {
                 oldKey = try readCredential(account: legacyKeychainAccount)
-            } catch AISettingsError.developmentCredentialMigrationRequired where apiKeyUpdate != nil {
-                // 用户明确提供了替换值，允许在不读取旧 ACL 的情况下保存新来源。
-                // 旧 Keychain 项保留不动，避免破坏正式版或后续手动导入。
+            } catch where usesDevelopmentCredentialFile && apiKeyUpdate != nil {
+                // 开发版显式替换时不依赖损坏的旧私有文件；永远不访问旧 Keychain。
                 oldKey = nil
                 replacesBlockedLegacyKey = true
             }
@@ -449,7 +438,7 @@ final class AISettings {
             try storeCredential(stored ? Credentials.prefix + String(decoding: data, as: UTF8.self) : "", account: newAccount)
             recordKeychainAccount(newAccount, profileID: profileID, isStored: stored)
         }
-        // 新凭证/删除标记落盘成功后，才结束旧单配置迁移；失败可继续导入旧值。
+        // 新凭证/删除标记落盘成功后，才结束旧单配置迁移；失败可重试。
         if isLegacyProfile {
             legacyKeychainProfileID = nil
             defaults.removeObject(forKey: Keys.legacyKeychainProfile)
@@ -694,9 +683,10 @@ struct AIKeychain: AICredentialStore {
 enum AISettingsError: LocalizedError, Equatable {
     case keychainReadFailed
     case keychainWriteFailed
-    case developmentCredentialMigrationRequired
+    case developmentBundleInvalid
     case developmentCredentialReadFailed
     case developmentCredentialWriteFailed
+    case apiKeyOriginMismatch
 
     var errorDescription: String? {
         switch self {
@@ -704,12 +694,14 @@ enum AISettingsError: LocalizedError, Equatable {
             String(localized: "Could not read the API key from Keychain. Unlock your Keychain and reopen AI settings.")
         case .keychainWriteFailed:
             String(localized: "Could not save the API key to Keychain. Your settings have not been saved.")
-        case .developmentCredentialMigrationRequired:
-            String(localized: "The old development credential needs migration. In AI settings, import it once (may ask for your Mac password), or re-enter the API key and headers and save. Future development builds will not need Keychain authorization.")
+        case .developmentBundleInvalid:
+            String(localized: "This development bundle is not configured for private credential storage. Rebuild with build-local.py --package. Keychain access is disabled.")
         case .developmentCredentialReadFailed:
             String(localized: "Could not read the private development credential file. Check its permissions, or replace the key and headers in AI settings.")
         case .developmentCredentialWriteFailed:
             String(localized: "Could not save the private development credential file. Check its directory permissions. Your settings have not been saved.")
+        case .apiKeyOriginMismatch:
+            String(localized: "The API key was entered for a different service URL. Re-enter the key for the URL in this profile, or clear the key field.")
         }
     }
 }

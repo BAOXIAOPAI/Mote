@@ -1998,17 +1998,17 @@
   "Development build: credentials are stored in a private local file, not Keychain (not encrypted). Do not use production secrets. Rebuilding keeps them.": {
     "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "开发版凭证保存在本机私有文件中，不加密。请勿使用生产密钥；重编译会保留凭证。" } } }
   },
-  "Import old development credentials": {
-    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "导入旧开发版凭证" } } }
-  },
-  "Save or discard your changes before importing old credentials.": {
-    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "请先保存或放弃当前更改，再导入旧凭证。" } } }
-  },
   "Saved key in private development file": {
     "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "密钥已保存在开发版私有文件" } } }
   },
-  "The old development credential needs migration. In AI settings, import it once (may ask for your Mac password), or re-enter the API key and headers and save. Future development builds will not need Keychain authorization.": {
-    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "旧开发版凭证需要迁移。请在 AI 设置中导入一次（系统可能要求输入 Mac 密码），或重新填写 API 密钥和请求头后保存。之后重编译开发版不再需要钥匙串授权。" } } }
+  "Saved without an API key. Enter a key before sending with this profile.": {
+    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "已保存但没有 API 密钥。使用此配置发送前，请先填写密钥。" } } }
+  },
+  "This development bundle is not configured for private credential storage. Rebuild with build-local.py --package. Keychain access is disabled.": {
+    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "开发包的私有凭证配置无效。请运行 build-local.py --package 重建；已禁止访问钥匙串。" } } }
+  },
+  "The API key was entered for a different service URL. Re-enter the key for the URL in this profile, or clear the key field.": {
+    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "该 API 密钥是为其他服务地址填写的。请针对此配置中的地址重新填写密钥，或清空密钥输入框。" } } }
   },
   "Could not read the private development credential file. Check its permissions, or replace the key and headers in AI settings.": {
     "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法读取开发版私有凭证文件。请检查文件权限，或在 AI 设置中替换密钥和请求头。" } } }

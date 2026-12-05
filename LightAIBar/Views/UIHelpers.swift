@@ -40,9 +40,10 @@ final class PointerHover: NSObject {
         ], owner: self))
     }
 
-    @objc func mouseEntered(with event: NSEvent) { refresh() }
-    @objc func mouseMoved(with event: NSEvent) { refresh() }
-    @objc func mouseExited(with event: NSEvent) { reset() }
+    // NSObject 不继承 NSResponder 的 ObjC 名称；必须显式匹配 NSTrackingArea 的分发 selector。
+    @objc(mouseEntered:) func mouseEntered(with event: NSEvent) { refresh() }
+    @objc(mouseMoved:) func mouseMoved(with event: NSEvent) { refresh() }
+    @objc(mouseExited:) func mouseExited(with event: NSEvent) { reset() }
 
     func refresh() {
         guard let view, let window = view.window, window.isKeyWindow, window.isVisible,

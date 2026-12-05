@@ -43,7 +43,6 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
     private var modelsButton: NSButton!
     private var testTask: Task<Void, Never>?
     private var modelsTask: Task<Void, Never>?
-    private var apiKeyWasEdited = false
     private var apiKeyEditOrigin: String?
     private var isLoadingProfile = false
     private var isDirty = false
@@ -239,9 +238,6 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         let keyHint = hint(settings.usesDevelopmentCredentialFile
             ? String(localized: "Development build: credentials are stored in a private local file, not Keychain (not encrypted). Do not use production secrets. Rebuilding keeps them.")
             : String(localized: "Stored in Keychain per service origin. The saved value is never displayed here."))
-        let importButton = SettingsFormLayout.button(String(localized: "Import old development credentials"), target: self,
-                                                     action: #selector(importDevelopmentCredentials))
-        importButton.isHidden = !settings.usesDevelopmentCredentialFile
         let statusLabel = self.statusLabel
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         statusLabel.maximumNumberOfLines = 3
@@ -260,7 +256,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         ])
         let credentials = SettingsFormLayout.group([
             fieldGroup(title: String(localized: "API key"), field: apiKeyField, note: keyHint),
-            removeKeyButton, importButton,
+            removeKeyButton,
             fieldGroup(title: String(localized: "Authentication"), field: authPopup),
             headersGroup,
             allowHTTPButton,
@@ -335,7 +331,6 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         selectPopup(systemRolePopup, value: profile.systemRole.rawValue)
         timeoutField.stringValue = String(profile.timeoutInterval)
         apiKeyField.stringValue = ""
-        apiKeyWasEdited = false
         apiKeyEditOrigin = nil
         removeKeyButton.state = .off
         headersView.string = ""
@@ -378,7 +373,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
             modelPopup.isHidden = true
         }
         if notification.object as? NSSecureTextField === apiKeyField {
-            apiKeyWasEdited = true
+            if !apiKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { removeKeyButton.state = .off }
             apiKeyEditOrigin = endpointField.stringValue
         }
         markDirty()
@@ -412,31 +407,36 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
     private func discardCredentialsForChangedOrigin() {
         guard let previous = credentialAddress ?? apiKeyEditOrigin,
               !sameOrigin(previous, endpointField.stringValue) else { return }
-        apiKeyField.stringValue = ""
+        // 输入框内容不静默丢弃：若它属于旧地址，保存时会明确报错要求重填。
         headersView.string = ""
         removeKeyButton.state = .off
-        apiKeyWasEdited = false
-        apiKeyEditOrigin = nil
         credentialAddress = nil
         allowHTTPButton.state = .off
         removeKeyButton.isEnabled = false
         apiKeyField.placeholderString = String(localized: "Enter API key")
     }
 
-    @objc private func importDevelopmentCredentials() {
-        guard let editingProfileID else { return }
-        // 避免导入刷新覆盖尚未保存的密钥/请求头草稿。
-        guard !isDirty else {
-            setStatus(String(localized: "Save or discard your changes before importing old credentials."), isError: true)
-            return
+    /// 输入框内容即真相：粘贴、自动填充和辅助功能写入不一定触发 controlTextDidChange，
+    /// 只靠回调标记会静默丢弃用户已填写的密钥。返回 nil 表示保留已保存的密钥。
+    private func typedAPIKey(for address: String) throws -> String? {
+        guard removeKeyButton.state != .on else { return nil }
+        let typed = apiKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return nil }
+        // 只有在能确定密钥是为另一个主机填写时才拒绝；地址尚未写完时不误报。
+        if let origin = apiKeyEditOrigin, originsConflict(origin, address) {
+            throw AISettingsError.apiKeyOriginMismatch
         }
-        do {
-            try settings.importDevelopmentCredentials(profileID: editingProfileID)
-            credentialAddress = nil
-            refreshCredentials()
-        } catch {
-            setStatus(error.localizedDescription, isError: true)
+        return typed
+    }
+
+    private func originsConflict(_ first: String, _ second: String) -> Bool {
+        func parsed(_ value: String) -> URLComponents? {
+            guard let components = URLComponents(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  components.host != nil, components.scheme != nil else { return nil }
+            return components
         }
+        guard parsed(first) != nil, parsed(second) != nil else { return false }
+        return !sameOrigin(first, second)
     }
 
     private func refreshCredentials() {
@@ -454,8 +454,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
             setStatus("")
         } catch {
             // A corrupt stored value must still be replaceable or removable.
-            if error is DecodingError || error as? AISettingsError == .developmentCredentialMigrationRequired
-                || error as? AISettingsError == .developmentCredentialReadFailed { removeKeyButton.isEnabled = true }
+            if error is DecodingError || error as? AISettingsError == .developmentCredentialReadFailed { removeKeyButton.isEnabled = true }
             setStatus(error.localizedDescription, isError: true)
         }
     }
@@ -485,9 +484,8 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         let timeout = timeoutText.isEmpty ? 120 : TimeInterval(timeoutText)
         guard let timeout, (1...600).contains(timeout) else { throw AIServiceError.invalidTimeout }
         let address = endpointField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let keyWasEditedForCurrentOrigin = apiKeyWasEdited
-            && apiKeyEditOrigin.map { sameOrigin($0, address) } == true
-        let replacesKey = removeKeyButton.state == .on || keyWasEditedForCurrentOrigin
+        let typedKey = try typedAPIKey(for: address)
+        let replacesKey = removeKeyButton.state == .on || typedKey != nil
         let usesDraftHeaders = credentialAddress.map { sameOrigin($0, address) } == true
         let stored: AISettings.Credentials
         if replacesKey && usesDraftHeaders {
@@ -497,8 +495,6 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
                 stored = try settings.credentials(for: address, profileID: editingProfileID)
             } catch is DecodingError where replacesKey {
                 stored = AISettings.Credentials()
-            } catch AISettingsError.developmentCredentialMigrationRequired where replacesKey {
-                stored = AISettings.Credentials()
             } catch AISettingsError.developmentCredentialReadFailed where replacesKey {
                 stored = AISettings.Credentials()
             }
@@ -506,8 +502,8 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         let key: String
         if removeKeyButton.state == .on {
             key = ""
-        } else if keyWasEditedForCurrentOrigin {
-            key = apiKeyField.stringValue
+        } else if let typedKey {
+            key = typedKey
         } else {
             key = stored.key
         }
@@ -534,7 +530,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
     }
 
     private func sameOrigin(_ first: String, _ second: String) -> Bool {
-        guard let lhs = URLComponents(string: first), let rhs = URLComponents(string: second), lhs.host != nil, lhs.scheme != nil else { return false }
+        guard let lhs = URLComponents(string: first.trimmingCharacters(in: .whitespacesAndNewlines)), let rhs = URLComponents(string: second.trimmingCharacters(in: .whitespacesAndNewlines)), lhs.host != nil, lhs.scheme != nil else { return false }
         return lhs.scheme?.lowercased() == rhs.scheme?.lowercased()
             && lhs.host?.lowercased() == rhs.host?.lowercased()
             && (lhs.port ?? defaultPort(for: lhs.scheme)) == (rhs.port ?? defaultPort(for: rhs.scheme))
@@ -579,20 +575,23 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         do {
             guard let editingProfileID else { throw AIServiceError.missingConfiguration }
             let configuration = try draftConfiguration()
-            let keyWasEditedForCurrentOrigin = apiKeyWasEdited
-                && apiKeyEditOrigin.map { sameOrigin($0, configuration.baseURL) } == true
-            let keyUpdate: String? = keyWasEditedForCurrentOrigin
-                ? configuration.apiKey
-                : (removeKeyButton.state == .on ? "" : nil)
+            let keyUpdate: String? = try typedAPIKey(for: configuration.baseURL)
+                ?? (removeKeyButton.state == .on ? "" : nil)
+            if removeKeyButton.state != .on { _ = try configuration.endpointURL() }
             try settings.save(configuration: configuration, apiKeyUpdate: keyUpdate, profileID: editingProfileID)
-            apiKeyWasEdited = false
             apiKeyEditOrigin = nil
             removeKeyButton.state = .off
             apiKeyField.stringValue = ""
             credentialAddress = nil
             refreshCredentials()
             isDirty = false
-            if showStatus { setStatus(String(localized: "Saved. The current conversation is unchanged.")) }
+            if showStatus {
+                if (try? configuration.endpointURL()) == nil {
+                    setStatus(String(localized: "Saved without an API key. Enter a key before sending with this profile."), isError: true)
+                } else {
+                    setStatus(String(localized: "Saved. The current conversation is unchanged."))
+                }
+            }
             return true
         } catch {
             setStatus(error.localizedDescription, isError: true)
@@ -728,7 +727,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         guard !url.isEmpty else { return }
         endpointField.stringValue = url
         selectPopup(authPopup, value: auth.rawValue)
-        if auth == .none { apiKeyField.stringValue = ""; apiKeyWasEdited = false }
+        if auth == .none { apiKeyField.stringValue = ""; apiKeyEditOrigin = nil }
         exactURL.state = .off
         modelField.stringValue = ""
         modelPopup.isHidden = true
