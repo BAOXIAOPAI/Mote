@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>LightAIBar</string>
+	<string>Mote</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconFile</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
+	<string>Mote</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -40,11 +40,11 @@
 		</dict>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>LightAIBar uses your local network to connect to the AI services you configure.</string>
+	<string>Mote uses your local network to connect to the AI services you configure.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>LightAIBar uses the microphone only when you start voice input to transcribe your question.</string>
+	<string>Mote uses the microphone only when you start voice input to transcribe your question.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>LightAIBar uses speech recognition to turn your voice into editable question text. Audio may be processed by Apple.</string>
+	<string>Mote uses speech recognition to turn your voice into editable question text. Audio may be processed by Apple.</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

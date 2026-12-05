@@ -1,8 +1,10 @@
-# LingoBar
+# Mote 翻译功能规格
+
+本文继承自 LingoBar 的翻译功能规格，保留原项目的历史存储路径说明；Mote 的当前数据位置见 [README.md](README.md)，快问对话规格见 [CHAT_SPEC.md](CHAT_SPEC.md)。
 
 ## 一、产品概述
 
-LingoBar 是一款 macOS 菜单栏翻译工具。它常驻系统菜单栏，用户点击图标或按下全局快捷键即可唤出翻译窗口，快速完成多语言翻译。
+Mote 的翻译功能继承自 LingoBar，是常驻 macOS 菜单栏的轻量翻译工具。它常驻系统菜单栏，用户点击图标或按下全局快捷键即可唤出翻译窗口，快速完成多语言翻译。
 
 产品定位：轻量、快速、原生。不做大而全的翻译平台，只做"点一下就能翻译"的效率工具。纯 Swift + AppKit 实现，无 WebView，遵循 Apple 设计语言，追求原生体验。
 
@@ -48,7 +50,7 @@ LingoBar 是一款 macOS 菜单栏翻译工具。它常驻系统菜单栏，用�
 
 ### 第一步：首次启动
 
-1. 用户首次打开 App，菜单栏出现 LingoBar 图标
+1. 用户首次打开 App，菜单栏出现 Mote 图标
 2. App 首次启动引擎列表展示所有受支持的引擎（默认按显示名字母倒序排列），仅 Apple 引擎被启用，开箱即用，无需任何配置
 3. 如果 Apple 翻译需要下载语言包，自动提示用户下载
 
@@ -186,7 +188,7 @@ App 当前支持以下翻译引擎，用户按需启用并排序：
 | 翻译历史 | SwiftData | macOS 15+ 原生数据框架，支持搜索和排序 |
 | 语言选择状态 | UserDefaults | 上次选择的输入/输出语言 |
 
-**SwiftData 存储路径**：因非沙盒分发，SwiftData store 显式落在 `~/Library/Application Support/LingoBar/default.store`（含 `-wal` / `-shm`），不允许放到 Application Support 根目录与其他 App 文件混在一起
+**原 LingoBar 的 SwiftData 存储路径（历史说明）**：因非沙盒分发，原项目的 SwiftData store 显式落在 `~/Library/Application Support/LingoBar/default.store`（含 `-wal` / `-shm`），不允许放到 Application Support 根目录与其他 App 文件混在一起
 
 ---
 
@@ -238,4 +240,4 @@ App 当前支持以下翻译引擎，用户按需启用并排序：
 
 ## 十一、总结
 
-LingoBar 的核心竞争力是**原生体验 + 即时可用**：一个常驻菜单栏的轻量翻译工具，唤出即翻译，用完即关闭，不打断工作流。关键成功要素是翻译响应速度和 UI 的原生质感。
+Mote 翻译功能的核心竞争力是**原生体验 + 即时可用**：一个常驻菜单栏的轻量翻译工具，唤出即翻译，用完即关闭，不打断工作流。关键成功要素是翻译响应速度和 UI 的原生质感。

@@ -1,8 +1,10 @@
-# LightAIBar
+# Mote
 
 常驻 macOS 菜单栏的轻量 AI 聊天托盘，同时保留翻译功能。基于 [LingoBar](https://github.com/yuman07/LingoBar) 修改而来，与原项目使用不同的应用名、bundle ID 和数据目录，可以同时安装、互不影响。
 
 纯 AppKit 实现，Swift 6（严格并发检查），支持 macOS 15 及以上，仅 Apple Silicon。
+
+产品展示名为 **Mote**；为兼容已有构建和数据，工程、模块、可执行文件仍使用 `LightAIBar`，bundle ID、偏好设置键、钥匙串服务名和数据目录保持不变。下文中的构建命令与路径使用这些技术名称。
 
 ## 功能
 
@@ -46,12 +48,12 @@ xcodebuild -project LightAIBar.xcodeproj -scheme LightAIBar -derivedDataPath bui
 
 ### 开发版
 
-`scripts/build-local.py` 用 SwiftPM 编译同一份源码，打包成独立的开发版 `work/LightAIBar Dev.app`。开发版的 bundle ID 是 `com.baoxiaopai.LightAIBar.dev`，偏好设置、钥匙串和历史库都和正式版分开。
+`scripts/build-local.py` 用 SwiftPM 编译同一份源码，打包成独立的开发版 `work/Mote Dev.app`（展示名为 Mote）。开发版的 bundle ID 是 `com.baoxiaopai.LightAIBar.dev`，偏好设置、钥匙串和历史库都和正式版分开。
 
 ```bash
 python3 scripts/build-local.py --test      # 编译并运行全部 Swift Testing 单元测试
 python3 scripts/build-local.py --package   # 构建并打包开发版
-open "work/LightAIBar Dev.app"
+open "work/Mote Dev.app"
 ```
 
 本地测试使用模拟响应覆盖快问的分片、断流、停止、整段 JSON、长上下文、模型切换、多模态序列化、图片压缩、文本/PDF 解析、附件落盘与删除、推理分片和重新生成；同时验证语音服务状态机、Markdown/复制、输入区交互、宽窗切换、SwiftData 持久化/旧翻译库迁移、历史交互，以及 AI 翻译的模板渲染、Profile 选择、结果解析、失败降级、取消和引擎列表升级。测试使用临时附件目录、内存数据库和模拟网络，不需要真实 API 密钥或麦克风权限。全部用例统一使用 Swift Testing，可通过本地脚本或上面的 `xcodebuild … test` 命令运行。

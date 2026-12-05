@@ -529,34 +529,34 @@
       }
     }
   },
-  "Microphone access is denied. Enable LightAIBar in System Settings → Privacy & Security → Microphone.": {
+  "Microphone access is denied. Enable Mote in System Settings → Privacy & Security → Microphone.": {
     "localizations": {
       "en": {
         "stringUnit": {
           "state": "translated",
-          "value": "Microphone access is denied. Enable LightAIBar in System Settings → Privacy & Security → Microphone."
+          "value": "Microphone access is denied. Enable Mote in System Settings → Privacy & Security → Microphone."
         }
       },
       "zh-Hans": {
         "stringUnit": {
           "state": "translated",
-          "value": "麦克风权限被拒绝。请在“系统设置 → 隐私与安全性 → 麦克风”中开启 LightAIBar 的访问权限。"
+          "value": "麦克风权限被拒绝。请在“系统设置 → 隐私与安全性 → 麦克风”中开启 Mote 的访问权限。"
         }
       }
     }
   },
-  "Speech recognition is denied. Enable LightAIBar in System Settings → Privacy & Security → Speech Recognition.": {
+  "Speech recognition is denied. Enable Mote in System Settings → Privacy & Security → Speech Recognition.": {
     "localizations": {
       "en": {
         "stringUnit": {
           "state": "translated",
-          "value": "Speech recognition is denied. Enable LightAIBar in System Settings → Privacy & Security → Speech Recognition."
+          "value": "Speech recognition is denied. Enable Mote in System Settings → Privacy & Security → Speech Recognition."
         }
       },
       "zh-Hans": {
         "stringUnit": {
           "state": "translated",
-          "value": "语音识别权限被拒绝。请在“系统设置 → 隐私与安全性 → 语音识别”中开启 LightAIBar 的访问权限。"
+          "value": "语音识别权限被拒绝。请在“系统设置 → 隐私与安全性 → 语音识别”中开启 Mote 的访问权限。"
         }
       }
     }
@@ -1102,17 +1102,17 @@
         }
       }
     },
-    "About LightAIBar" : {
+    "About Mote" : {
       "localizations" : {
         "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "关于 LightAIBar" }
+          "stringUnit" : { "state" : "translated", "value" : "关于 Mote" }
         }
       }
     },
-    "Quit LightAIBar" : {
+    "Quit Mote" : {
       "localizations" : {
         "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "退出 LightAIBar" }
+          "stringUnit" : { "state" : "translated", "value" : "退出 Mote" }
         }
       }
     },

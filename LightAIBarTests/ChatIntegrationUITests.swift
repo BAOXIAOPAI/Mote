@@ -293,7 +293,7 @@ extension ChatConversationTests {
         try await waitForChatUI { microphone.isEnabled }
         microphone.performClick(nil)
         try await waitForChatUI {
-            fixture.session.error == String(localized: "Speech recognition is denied. Enable LightAIBar in System Settings → Privacy & Security → Speech Recognition.")
+            fixture.session.error == String(localized: "Speech recognition is denied. Enable Mote in System Settings → Privacy & Security → Speech Recognition.")
         }
         #expect(speech.state == .idle)
     }

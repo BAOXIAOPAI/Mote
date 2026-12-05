@@ -1,54 +1,61 @@
+import Foundation
+
+// 运行：swift scripts/generate-icon.swift
+// 编译应用共用的 glyph()，不维护第二份路径；所有尺寸直接从矢量绘制，不缩放 PNG。
+let root = URL(fileURLWithPath: #filePath).standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent()
+let fm = FileManager.default
+let temporary = fm.temporaryDirectory.appendingPathComponent("mote-icon-\(UUID().uuidString)")
+try fm.createDirectory(at: temporary, withIntermediateDirectories: true)
+defer { try? fm.removeItem(at: temporary) }
+let main = temporary.appendingPathComponent("main.swift")
+try #"""
 import AppKit
 
-// Original vector artwork. Regenerate every app-icon size from the same geometry.
-func drawMark(color: NSColor, sparkColor: NSColor) {
-    color.setStroke()
-    let letter = NSBezierPath()
-    letter.move(to: NSPoint(x: 285, y: 278))
-    letter.line(to: NSPoint(x: 453, y: 704))
-    letter.line(to: NSPoint(x: 621, y: 278))
-    letter.lineWidth = 66
-    letter.lineCapStyle = .round
-    letter.lineJoinStyle = .round
-    letter.stroke()
-    let bar = NSBezierPath()
-    bar.move(to: NSPoint(x: 347, y: 428)); bar.line(to: NSPoint(x: 559, y: 428))
-    bar.lineWidth = 57; bar.lineCapStyle = .round; bar.stroke()
-    sparkColor.setFill()
-    let spark = NSBezierPath()
-    spark.move(to: NSPoint(x: 716, y: 798))
-    spark.curve(to: NSPoint(x: 819, y: 689), controlPoint1: NSPoint(x: 730, y: 719), controlPoint2: NSPoint(x: 741, y: 704))
-    spark.curve(to: NSPoint(x: 716, y: 580), controlPoint1: NSPoint(x: 741, y: 674), controlPoint2: NSPoint(x: 730, y: 659))
-    spark.curve(to: NSPoint(x: 613, y: 689), controlPoint1: NSPoint(x: 702, y: 659), controlPoint2: NSPoint(x: 691, y: 674))
-    spark.curve(to: NSPoint(x: 716, y: 798), controlPoint1: NSPoint(x: 691, y: 704), controlPoint2: NSPoint(x: 702, y: 719))
-    spark.close(); spark.fill()
+func flip(_ c: CGContext, _ h: CGFloat) { c.translateBy(x: 0, y: h); c.scaleBy(x: 1, y: -1) }
+
+// 保留 A8 设计原稿的几何、渐变和阴影参数。
+func drawApp(_ c: CGContext, _ px: CGFloat) {
+    let s = px / 1024
+    flip(c, px); c.scaleBy(x: s, y: s)
+    c.saveGState()
+    c.addPath(CGPath(roundedRect: CGRect(x: 100, y: 100, width: 824, height: 824), cornerWidth: 185, cornerHeight: 185, transform: nil)); c.clip()
+    let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+    let g = CGGradient(colorsSpace: cs, colors: [CGColor(srgbRed: 0.173, green: 0.173, blue: 0.188, alpha: 1), CGColor(srgbRed: 0.016, green: 0.016, blue: 0.02, alpha: 1)] as CFArray, locations: [0, 1])!
+    c.drawLinearGradient(g, start: CGPoint(x: 0, y: 100), end: CGPoint(x: 0, y: 924), options: [])
+    c.restoreGState()
+    c.setShadow(offset: CGSize(width: 0, height: -16 * s), blur: 40 * s, color: CGColor(gray: 0, alpha: 0.7))
+    c.translateBy(x: 240, y: 240); c.scaleBy(x: 544 / 18, y: 544 / 18)
+    c.addPath(MoteIcon.glyph()); c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fillPath()
 }
-func render(size: Int, to url: URL) throws {
-    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    let transform = NSAffineTransform(); transform.scale(by: CGFloat(size) / 1024); transform.concat()
-    let tile = NSBezierPath(roundedRect: NSRect(x: 80, y: 80, width: 864, height: 864), xRadius: 190, yRadius: 190)
-    let gradient = NSGradient(starting: NSColor(srgbRed: 0.025, green: 0.19, blue: 0.25, alpha: 1),
-                              ending: NSColor(srgbRed: 0.08, green: 0.62, blue: 0.63, alpha: 1))!
-    gradient.draw(in: tile, angle: 55)
-    NSColor.white.withAlphaComponent(0.18).setStroke(); tile.lineWidth = 3; tile.stroke()
-    drawMark(color: .white, sparkColor: NSColor(srgbRed: 0.96, green: 0.88, blue: 0.54, alpha: 1))
-    NSGraphicsContext.restoreGraphicsState()
-    try rep.representation(using: .png, properties: [:])!.write(to: url)
+
+func png(_ url: URL, _ px: Int) throws {
+    let c = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    drawApp(c, CGFloat(px))
+    let data = NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!
+    try data.write(to: url)
 }
-let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+
+let root = URL(fileURLWithPath: CommandLine.arguments[1])
 let assets = root.appendingPathComponent("LightAIBar/Assets.xcassets/AppIcon.appiconset")
-let iconset = root.appendingPathComponent("work/LightAIBar.iconset")
-try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
-for size in [16, 32, 128, 256, 512] {
+for base in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {
-        let name = "icon_\(size)x\(size)\(scale == 2 ? "@2x" : "").png"
-        try render(size: size * scale, to: assets.appendingPathComponent(name))
-        try render(size: size * scale, to: iconset.appendingPathComponent(name))
+        let name = "icon_\(base)x\(base)\(scale == 2 ? "@2x" : "").png"
+        try png(assets.appendingPathComponent(name), base * scale)
     }
 }
-try render(size: 256, to: root.appendingPathComponent("work/icon-preview.png"))
-print("Generated app icons at 16–1024 px.")
+try png(root.appendingPathComponent("screenshots/icon.png"), 1024)
+print("已从共享 A8 矢量源生成 Mote 图标（16–1024 px）和 screenshots/icon.png。")
+"""#.write(to: main, atomically: true, encoding: .utf8)
+
+func run(_ executable: String, _ arguments: [String]) throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: executable)
+    process.arguments = arguments
+    try process.run()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else { exit(process.terminationStatus) }
+}
+let binary = temporary.appendingPathComponent("generate-icon")
+try run("/usr/bin/xcrun", ["swiftc", root.appendingPathComponent("LightAIBar/StatusBar/MoteIcon.swift").path,
+                          main.path, "-o", binary.path])
+try run(binary.path, [root.path])

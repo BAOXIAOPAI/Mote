@@ -35,8 +35,8 @@ final class StatusBarController {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let button = statusItem?.button else { return }
         button.image = Self.makeStatusIcon()
-        button.toolTip = "LightAIBar"
-        button.setAccessibilityLabel("LightAIBar")
+        button.toolTip = "Mote"
+        button.setAccessibilityLabel("Mote")
         button.target = self
         button.action = #selector(statusBarButtonClicked(_:))
         // Fire on mouseDown (left) for the snappy feel of system status items;
@@ -69,41 +69,19 @@ final class StatusBarController {
         }
     }
 
-    /// A compact template version of the app's original letter-and-spark mark.
-    /// macOS supplies the correct tint for light, dark, and highlighted menus.
-    private static func makeStatusIcon() -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-            NSColor.black.setStroke()
-            let letter = NSBezierPath()
-            letter.move(to: NSPoint(x: 2, y: 3))
-            letter.line(to: NSPoint(x: 6.4, y: 14.5))
-            letter.line(to: NSPoint(x: 10.8, y: 3))
-            letter.lineWidth = 1.65
-            letter.lineCapStyle = .round
-            letter.lineJoinStyle = .round
-            letter.stroke()
-            let bar = NSBezierPath()
-            bar.move(to: NSPoint(x: 3.7, y: 7.2))
-            bar.line(to: NSPoint(x: 9.1, y: 7.2))
-            bar.lineWidth = 1.5
-            bar.lineCapStyle = .round
-            bar.stroke()
-            NSColor.black.setFill()
-            let spark = NSBezierPath()
-            spark.move(to: NSPoint(x: 14, y: 17))
-            spark.line(to: NSPoint(x: 15, y: 14))
-            spark.line(to: NSPoint(x: 18, y: 13))
-            spark.line(to: NSPoint(x: 15, y: 12))
-            spark.line(to: NSPoint(x: 14, y: 9))
-            spark.line(to: NSPoint(x: 13, y: 12))
-            spark.line(to: NSPoint(x: 10, y: 13))
-            spark.line(to: NSPoint(x: 13, y: 14))
-            spark.close()
-            spark.fill()
+    /// 实时绘制共享 A8 矢量路径；模板图像由 macOS 适配浅色、深色和高亮菜单栏。
+    static func makeStatusIcon() -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.setAllowsAntialiasing(true)
+            context.setShouldAntialias(true)
+            context.addPath(MoteIcon.glyph())
+            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            context.fillPath()
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "LightAIBar"
+        image.accessibilityDescription = "Mote"
         return image
     }
 
@@ -194,9 +172,9 @@ final class StatusBarController {
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: String(localized: "About LightAIBar"), action: #selector(showAbout), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: String(localized: "About Mote"), action: #selector(showAbout), keyEquivalent: ""))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: String(localized: "Quit LightAIBar"), action: #selector(quitApp), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: String(localized: "Quit Mote"), action: #selector(quitApp), keyEquivalent: "q"))
 
         for item in menu.items {
             item.target = self

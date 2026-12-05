@@ -1,8 +1,8 @@
-# LightAIBar 快问对话规格说明（CHAT_SPEC）
+# Mote 快问对话规格说明（CHAT_SPEC）
 
 ## 一、定位与目标
 
-LightAIBar 是自用的 macOS 原生菜单栏工具（纯 AppKit + Swift 6，无 WebView），核心包含 **AI 快问快答** 与 **翻译** 两大能力。
+Mote 是自用的 macOS 原生菜单栏工具（纯 AppKit + Swift 6，无 WebView），核心包含 **AI 快问快答** 与 **翻译** 两大能力。
 
 「快问」的目标是：**保持菜单栏小工具的轻量与启动速度，同时在直接对话功能上对标 Gemini App**，补齐日常高频刚需能力，不因“轻量”而阉割核心体验。
 

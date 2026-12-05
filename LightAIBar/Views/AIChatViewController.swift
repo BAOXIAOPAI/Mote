@@ -639,9 +639,9 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
     private static func speechErrorMessage(_ error: SpeechInputError) -> String {
         switch error {
         case .microphonePermissionDenied:
-            String(localized: "Microphone access is denied. Enable LightAIBar in System Settings → Privacy & Security → Microphone.")
+            String(localized: "Microphone access is denied. Enable Mote in System Settings → Privacy & Security → Microphone.")
         case .speechRecognitionPermissionDenied:
-            String(localized: "Speech recognition is denied. Enable LightAIBar in System Settings → Privacy & Security → Speech Recognition.")
+            String(localized: "Speech recognition is denied. Enable Mote in System Settings → Privacy & Security → Speech Recognition.")
         case .speechRecognizerUnavailable:
             String(localized: "Speech recognition is unavailable for the system language. Check your network or try again later.")
         case .audioInputUnavailable:

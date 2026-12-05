@@ -76,13 +76,13 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
     run(command,env=environment)
     if args.package:
         binary=WORK/'.build/debug/LightAIBar'
-        app=ROOT/'work/LightAIBar Dev.app'
+        app=ROOT/'work/Mote Dev.app'
         contents=app/'Contents'; resources=contents/'Resources'; macos=contents/'MacOS'
         resources.mkdir(parents=True,exist_ok=True); macos.mkdir(parents=True,exist_ok=True)
         shutil.copy2(binary,macos/'LightAIBar')
         info=plistlib.loads((ROOT/'LightAIBar/Info.plist').read_bytes())
         info.update(CFBundleExecutable='LightAIBar', CFBundleIdentifier=DEV_BUNDLE_ID,
-                    CFBundleName='LightAIBar Dev', CFBundleDisplayName='LightAIBar Dev',
+                    CFBundleName='Mote', CFBundleDisplayName='Mote',
                     CFBundleShortVersionString='1.0.0', CFBundleVersion='2', LSMinimumSystemVersion='15.0',
                     CFBundleLocalizations=['en','zh-Hans'], CFBundleIconFile='LightAIBar')
         iconset=WORK/'LightAIBar.iconset'
@@ -90,7 +90,6 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
         for icon in (ROOT/'LightAIBar/Assets.xcassets/AppIcon.appiconset').glob('*.png'):
             shutil.copy2(icon,iconset/icon.name)
         run(['iconutil','-c','icns',iconset,'-o',resources/'LightAIBar.icns'])
-        shutil.copy2(ROOT/'Design/Icon/MenuBarIcon.pdf',resources/'MenuBarIcon.pdf')
         (contents/'Info.plist').write_bytes(plistlib.dumps(info))
         for catalog_name in ['Localizable', 'InfoPlist']:
             catalog=json.loads((ROOT/f'LightAIBar/{catalog_name}.xcstrings').read_text())
@@ -107,5 +106,6 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
         shutil.copy2(dep/'license',resources/'KeyboardShortcuts-LICENSE.txt')
         run(['codesign','--force','--sign','-','--identifier',DEV_BUNDLE_ID,
              '--entitlements',ROOT/'LightAIBar/LightAIBar.entitlements',app])
+        run(['codesign','--verify','--deep','--strict','--verbose=2',app])
         print('Development app:',app)
 if __name__=='__main__': main()

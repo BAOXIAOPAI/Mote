@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A8D000000000000000000001 /* MoteIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8D000000000000000000002 /* MoteIcon.swift */; };
+		A8D000000000000000000003 /* MoteIconTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8D000000000000000000004 /* MoteIconTests.swift */; };
 		ECD5989B74DF58A5B7077429 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B56C6A9D4ED712793F17109F /* InfoPlist.xcstrings */; };
 		DC302E360F3AFBF7EFED2D89 /* SpeechInputServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC32FABF3156FC560984D26C /* SpeechInputServiceTests.swift */; };
 		5CC265FEF45E61CAE22E63F2 /* ChatMarkdownRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAABDE4AFED6CE9A1FED4359 /* ChatMarkdownRendererTests.swift */; };
@@ -79,6 +81,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A8D000000000000000000002 /* MoteIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoteIcon.swift; sourceTree = "<group>"; };
+		A8D000000000000000000004 /* MoteIconTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoteIconTests.swift; sourceTree = "<group>"; };
 		B56C6A9D4ED712793F17109F /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		AC32FABF3156FC560984D26C /* SpeechInputServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechInputServiceTests.swift; sourceTree = "<group>"; };
 		AAABDE4AFED6CE9A1FED4359 /* ChatMarkdownRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMarkdownRendererTests.swift; sourceTree = "<group>"; };
@@ -213,6 +217,7 @@
 		9615B9B6D6BCC481DC6BB69F /* StatusBar */ = {
 			isa = PBXGroup;
 			children = (
+				A8D000000000000000000002 /* MoteIcon.swift */,
 				F22C17A40FD84A539D800FF2 /* StatusBarController.swift */,
 				7B1CA0061A2B3C4D5E6F7A06 /* StatusBarPopoverPanel.swift */,
 			);
@@ -271,6 +276,7 @@
 		DB436EA61C0A475B8740ED2A /* LightAIBarTests */ = {
 			isa = PBXGroup;
 			children = (
+				A8D000000000000000000004 /* MoteIconTests.swift */,
 				AC32FABF3156FC560984D26C /* SpeechInputServiceTests.swift */,
 				AAABDE4AFED6CE9A1FED4359 /* ChatMarkdownRendererTests.swift */,
 				84D7B2F698EE614934955E68 /* ChatIntegrationUITests.swift */,
@@ -393,6 +399,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A8D000000000000000000003 /* MoteIconTests.swift in Sources */,
 				DC302E360F3AFBF7EFED2D89 /* SpeechInputServiceTests.swift in Sources */,
 				5CC265FEF45E61CAE22E63F2 /* ChatMarkdownRendererTests.swift in Sources */,
 				C2E702DCC3E2BBFE383141C4 /* ChatIntegrationUITests.swift in Sources */,
@@ -436,6 +443,7 @@
 				7E6D8211640D60AFFC114E53 /* LightAIBarApp.swift in Sources */,
 				22F21DC20CE4BC72D001AC36 /* SettingsViewController.swift in Sources */,
 				B1B1CAFE1A2B3C4D5E6F7A01 /* EngineSettingsViewController.swift in Sources */,
+				A8D000000000000000000001 /* MoteIcon.swift in Sources */,
 				80C8B5D6E2DD4F2F6ABAC7F3 /* StatusBarController.swift in Sources */,
 				7B1CA0051A2B3C4D5E6F7A05 /* StatusBarPopoverPanel.swift in Sources */,
 				D36764E81560BF9C0968BF14 /* SupportedLanguage.swift in Sources */,
