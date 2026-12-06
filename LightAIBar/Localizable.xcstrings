@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Saved": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存"
+          }
+        }
+      }
+    },
+    "Connection successful": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接成功"
+          }
+        }
+      }
+    },
     "Reasoning display" : {
       "localizations": {
         "en": {
@@ -189,22 +209,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型请求了工具调用，但此配置尚未启用工具。未执行任何工具。请在 AI 设置中启用工具调用，或切换模型。"
-          }
-        }
-      }
-    },
-    "Tools are optional. Only the local UTC clock is available; unknown tools are rejected and calls are limited to three rounds." : {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tools are optional. Only the local UTC clock is available; unknown tools are rejected and calls are limited to three rounds."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "工具默认关闭。仅提供本地 UTC 时间工具；拒绝未知工具，最多执行三轮调用。"
           }
         }
       }
@@ -755,36 +759,6 @@
       }
     }
   },
-  "Connection successful. Save to use these settings.": {
-    "localizations": {
-      "zh-Hans": {
-        "stringUnit": {
-          "state": "translated",
-          "value": "连接成功，保存后即可使用。"
-        }
-      }
-    }
-  },
-  "Use your provider’s API base URL, usually ending in /v1. Local services are also supported.": {
-    "localizations": {
-      "zh-Hans": {
-        "stringUnit": {
-          "state": "translated",
-          "value": "填写服务商的 API 地址，通常以 /v1 结尾，也支持本地服务。"
-        }
-      }
-    }
-  },
-  "Saved in macOS Keychain. Clear this field and save to remove the key. Local services may leave it empty.": {
-    "localizations": {
-      "zh-Hans": {
-        "stringUnit": {
-          "state": "translated",
-          "value": "密钥保存在 macOS 钥匙串。清空并保存可移除密钥，本地服务可留空。"
-        }
-      }
-    }
-  },
   "Could not read the API key from Keychain. Unlock your Keychain and reopen AI settings.": {
     "localizations": {
       "zh-Hans": {
@@ -1144,13 +1118,6 @@
         }
       }
     },
-    "Translations try enabled engines top-to-bottom; drag to reorder." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "翻译时按列表从上到下依次尝试已启用的引擎，拖拽即可调整顺序。" }
-        }
-      }
-    },
     "Apple translation engine is not available." : {
       "localizations" : {
         "zh-Hans" : {
@@ -1333,13 +1300,6 @@
         }
       }
     },
-    "Return to send · Shift-Return for a new line" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "回车发送 · Shift+回车换行" }
-        }
-      }
-    },
     "Contacting the AI service…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1347,31 +1307,10 @@
         }
       }
     },
-    "Follow-ups include the full conversation · New Chat starts over" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "追问会附带完整对话 · 点「新对话」重新开始" }
-        }
-      }
-    },
     "Ask anything" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : { "state" : "translated", "value" : "随手问一句" }
-        }
-      }
-    },
-    "Explain a concept, rewrite a sentence, or ask a follow-up." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "解释一个概念、改写一句话，或接着追问。" }
-        }
-      }
-    },
-    "Your questions and conversation are sent to your configured AI service. Chat history is stored locally until you delete it." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "问题和对话会发送给你配置的 AI 服务。快问历史保存在本机，直到你将其删除。" }
         }
       }
     },
@@ -1418,27 +1357,6 @@
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : { "state" : "translated", "value" : "正在思考…" }
-        }
-      }
-    },
-    "Connect a cloud service that supports the Chat Completions API. It answers in Chat; Translate keeps using the translation engines." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "连接兼容 Chat Completions 接口的云端服务，用于快问对话。翻译仍使用原有的翻译引擎。" }
-        }
-      }
-    },
-    "Chat sends your question and full conversation. Test Connection sends only a fixed sample." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "快问会发送你的问题和完整对话。测试连接只发送固定示例。" }
-        }
-      }
-    },
-    "Saved. Open Chat to start a conversation." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : { "state" : "translated", "value" : "已保存，前往「快问」开始对话。" }
         }
       }
     },
@@ -1540,12 +1458,6 @@
       }
     }
   },
-  "Use an OpenAI-compatible Chat Completions service. Quick Chat uses the active profile. AI Translation can follow it or use a different profile." : {
-    "localizations" : {
-      "en" : { "stringUnit" : { "state" : "translated", "value" : "Use an OpenAI-compatible Chat Completions service. Quick Chat uses the active profile. AI Translation can follow it or use a different profile." } },
-      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "使用兼容 OpenAI Chat Completions 的服务。快问使用当前配置；AI 翻译可以跟随快问，也可以指定其他配置。" } }
-    }
-  },
   "AI Translation" : {
     "localizations" : {
       "en" : { "stringUnit" : { "state" : "translated", "value" : "AI Translation" } },
@@ -1582,22 +1494,10 @@
       "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "Apple / Google 超时" } }
     }
   },
-  "Uses the selected profile’s timeout from AI settings, not the Apple / Google timeout." : {
-    "localizations" : {
-      "en" : { "stringUnit" : { "state" : "translated", "value" : "Uses the selected profile’s timeout from AI settings, not the Apple / Google timeout." } },
-      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "AI 翻译使用所选 AI 配置中的超时，不受 Apple / Google 超时设置影响。" } }
-    }
-  },
   "Translation prompt template" : {
     "localizations" : {
       "en" : { "stringUnit" : { "state" : "translated", "value" : "Translation prompt template" } },
       "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "翻译 Prompt 模板" } }
-    }
-  },
-  "Use {{sourceLang}} for the source language, {{targetLang}} for the target language, and {{text}} once for the source text." : {
-    "localizations" : {
-      "en" : { "stringUnit" : { "state" : "translated", "value" : "Use {{sourceLang}} for the source language, {{targetLang}} for the target language, and {{text}} once for the source text." } },
-      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "{{sourceLang}} 代表源语言，{{targetLang}} 代表目标语言。请使用一次 {{text}} 代表原文。" } }
     }
   },
   "Enter translation instructions and include {{text}} exactly once." : {
@@ -1616,12 +1516,6 @@
     "localizations" : {
       "en" : { "stringUnit" : { "state" : "translated", "value" : "Stop Translation" } },
       "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "停止翻译" } }
-    }
-  },
-  "Sends source text to: %@" : {
-    "localizations" : {
-      "en" : { "stringUnit" : { "state" : "translated", "value" : "Sends source text to: %@" } },
-      "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "原文将发送至：%@" } }
     }
   },
   "No AI translation service is configured for this selection." : {
@@ -1733,20 +1627,6 @@
       }
     }
   },
-  "Saved. The current conversation is unchanged." : {
-    "localizations" : {
-      "zh-Hans" : {
-        "stringUnit" : { "state" : "translated", "value" : "已保存，当前对话会继续保留。" }
-      }
-    }
-  },
-  "The service returned a complete answer. Save to use this profile." : {
-    "localizations" : {
-      "zh-Hans" : {
-        "stringUnit" : { "state" : "translated", "value" : "服务已返回完整回答。保存后即可使用此配置。" }
-      }
-    }
-  },
   "Fetching models…" : {
     "localizations" : {
       "zh-Hans" : {
@@ -1758,13 +1638,6 @@
     "localizations" : {
       "zh-Hans" : {
         "stringUnit" : { "state" : "translated", "value" : "服务未返回模型，请手动输入模型 ID。" }
-      }
-    }
-  },
-  "Select a model or keep editing its ID." : {
-    "localizations" : {
-      "zh-Hans" : {
-        "stringUnit" : { "state" : "translated", "value" : "请选择模型，或继续手动编辑模型 ID。" }
       }
     }
   },
@@ -1786,13 +1659,6 @@
     "localizations" : {
       "zh-Hans" : {
         "stringUnit" : { "state" : "translated", "value" : "新建 AI 配置" }
-      }
-    }
-  },
-  "Give this API configuration a short name." : {
-    "localizations" : {
-      "zh-Hans" : {
-        "stringUnit" : { "state" : "translated", "value" : "为这套 API 配置起一个简短名称。" }
       }
     }
   },
@@ -1984,19 +1850,6 @@
         }
       }
     }
-  },
-  "Stored in Keychain per service origin. The saved value is never displayed here.": {
-    "localizations": {
-      "zh-Hans": {
-        "stringUnit": {
-          "state": "translated",
-          "value": "密钥按配置和服务来源保存在钥匙串中，已保存的值不会回显。"
-        }
-      }
-    }
-  },
-  "Development build: credentials are stored in a private local file, not Keychain (not encrypted). Do not use production secrets. Rebuilding keeps them.": {
-    "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "开发版凭证保存在本机私有文件中，不加密。请勿使用生产密钥；重编译会保留凭证。" } } }
   },
   "Saved key in private development file": {
     "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "密钥已保存在开发版私有文件" } } }

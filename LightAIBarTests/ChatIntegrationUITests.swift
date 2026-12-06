@@ -9,6 +9,53 @@ import Testing
 // Keep SharedEnvironment mutations in the existing serialized history/UI suite.
 @MainActor
 extension ChatConversationTests {
+    @Test func emptyChatHasOnlyTheComposerAndReclaimsTranscriptAndStatusSpace() async throws {
+        let (stream, response) = AsyncThrowingStream<ChatStreamEvent, Error>.makeStream()
+        defer { response.finish() }
+        let fixture = try ChatUIFixture(stream: { _, _ in stream })
+        defer { fixture.close() }
+        let chat = fixture.controller()
+        let main = MainContentViewController(chatController: chat)
+        let panel = StatusBarPopoverPanel(contentViewController: main)
+        defer { panel.close() }
+        main.onPreferredSizeChange = { [weak panel] in panel?.setPreferredContentSize($0) }
+        let views = uiDescendants(chat.view)
+        let transcript = try #require(views.compactMap { $0 as? ChatTranscriptTextView }.first)
+        let input = try #require(views.compactMap { $0 as? ChatInputTextView }.first)
+        let copy = try #require(views.compactMap { $0 as? NSButton }.first { $0.toolTip == String(localized: "Copy Answer") })
+        #expect(transcript.string.isEmpty)
+        #expect(transcript.isHiddenOrHasHiddenAncestor)
+        #expect(copy.isHiddenOrHasHiddenAncestor)
+        #expect(input.placeholder == String(localized: "Ask anything"))
+        #expect(input.accessibilityLabel() == String(localized: "Question"))
+        let emptyHeight = chat.view.fittingSize.height
+        #expect(emptyHeight < 250)
+        main.view.layoutSubtreeIfNeeded()
+        panel.setPreferredContentSize(main.preferredContentSize)
+        let emptyPanelHeight = panel.frame.height
+        try saveUISnapshot(panel.contentView!, name: "chat-empty")
+
+        fixture.session.error = "Visible test error"
+        try await waitForChatUI { views.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Visible test error" && !$0.isHiddenOrHasHiddenAncestor } }
+        #expect(chat.view.fittingSize.height > emptyHeight)
+        fixture.session.error = nil
+        fixture.session.draft = "你好"
+        #expect(chat.handleSubmitShortcut())
+        try await waitForChatUI { !transcript.isHiddenOrHasHiddenAncestor && transcript.string.contains("你好") }
+        #expect(chat.view.fittingSize.height > emptyHeight + 200)
+        response.yield(.delta("你好，我是 Mote。"))
+        response.yield(.finished(reason: "stop"))
+        response.finish()
+        try await waitForChatUI { !copy.isHiddenOrHasHiddenAncestor && copy.isEnabled }
+        try await waitForChatUI { panel.frame.height > emptyPanelHeight + 200 }
+        #expect(!views.compactMap { $0 as? NSTextField }.contains { !$0.isHiddenOrHasHiddenAncestor && !$0.stringValue.isEmpty })
+        let newChat = try #require(views.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "New Chat") })
+        newChat.performClick(nil)
+        try await waitForChatUI { transcript.isHiddenOrHasHiddenAncestor && transcript.string.isEmpty }
+        #expect(abs(chat.view.fittingSize.height - emptyHeight) < 1)
+        try await waitForChatUI { abs(panel.frame.height - emptyPanelHeight) < 1 }
+    }
+
     @Test func savingValidConfigurationClearsOldErrorAndAllowsResendingDraft() async throws {
         let fixture = try ChatUIFixture()
         defer { fixture.close() }
@@ -257,6 +304,7 @@ extension ChatConversationTests {
     @Test func chatExpansionIsRememberedAndDoesNotWidenOtherTabs() async throws {
         let fixture = try ChatUIFixture()
         defer { fixture.close() }
+        fixture.session.restore(messages: [.init(role: "user", content: "question"), .init(role: "assistant", content: "answer")])
         let chat = fixture.controller()
         let main = MainContentViewController(chatController: chat)
         _ = main.view
@@ -447,6 +495,34 @@ extension ChatConversationTests {
         #expect(transcript.textStorage?.attribute(.chatQuestionSurface, at: index, effectiveRange: nil) != nil)
     }
 
+    @Test func translationSettingsKeepTheEditorAndValidationWithoutExplanatoryParagraphs() throws {
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        let controller = AITranslationSettingsViewController(aiSettings: fixture.settings)
+        let window = NSWindow(contentViewController: controller)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 450, height: 350))
+        controller.view.layoutSubtreeIfNeeded()
+        let views = uiDescendants(controller.view)
+        let labels = views.compactMap { $0 as? NSTextField }.filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue)
+        #expect(Set(labels) == Set([
+            String(localized: "Translation model"), String(localized: "Follow the current Quick Chat model"),
+            String(localized: "Translation prompt template"), String(localized: "Restore Default"),
+            String(localized: "Cancel"), String(localized: "Save"),
+        ]))
+        let editor = try #require(views.compactMap { $0 as? NSTextView }.first)
+        #expect(editor.accessibilityLabel() == String(localized: "Translation prompt template"))
+        #expect(editor.enclosingScrollView!.bounds.height >= 120)
+        let save = try #require(views.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Save") })
+        #expect(controller.view.bounds.contains(save.convert(save.bounds, to: controller.view)))
+        try saveUISnapshot(controller.view, name: "ai-translation-settings")
+        editor.string = "missing text placeholder"
+        save.performClick(nil)
+        #expect(views.compactMap { $0 as? NSTextField }.contains {
+            $0.stringValue == String(localized: "Enter translation instructions and include {{text}} exactly once.") && !$0.isHiddenOrHasHiddenAncestor
+        })
+    }
+
     @Test func groupedSettingsAndPanelTabsHaveUsableScrollableLayouts() async throws {
         let fixture = try ChatUIFixture()
         defer { fixture.close() }
@@ -553,7 +629,9 @@ private final class UIChatCredentials: AICredentialStore {
 
 @MainActor
 private func uiDescendants(_ view: NSView) -> [NSView] {
-    [view] + view.subviews.flatMap(uiDescendants)
+    // NSStackView 会把隐藏的 arranged view 暂时从 subviews 中移除。
+    let children = (view as? NSStackView)?.views ?? view.subviews
+    return [view] + children.flatMap(uiDescendants)
 }
 
 @MainActor

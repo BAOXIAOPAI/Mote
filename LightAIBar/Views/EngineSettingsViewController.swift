@@ -43,17 +43,11 @@ final class EngineSettingsViewController: NSViewController {
     // MARK: - Layout
 
     private func buildLayout() {
-        let hint = makeHintLabel()
         let box = makeEngineBox()
-
-        view.addSubview(hint)
         view.addSubview(box)
 
         NSLayoutConstraint.activate([
-            hint.topAnchor.constraint(equalTo: view.topAnchor),
-            hint.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
-            hint.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
-            box.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: 6),
+            box.topAnchor.constraint(equalTo: view.topAnchor),
             box.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             box.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             box.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -78,14 +72,6 @@ final class EngineSettingsViewController: NSViewController {
             listHeightConstraint,
         ])
         return priorityBox
-    }
-
-    private func makeHintLabel() -> NSView {
-        let label = NSTextField(wrappingLabelWithString: String(localized: "Translations try enabled engines top-to-bottom; drag to reorder."))
-        label.font = .preferredFont(forTextStyle: .footnote)
-        label.textColor = .secondaryLabelColor
-        label.translatesAutoresizingMaskIntoConstraints = false
-        return label
     }
 
     // MARK: - Subscribe / refresh

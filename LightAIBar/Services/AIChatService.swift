@@ -84,7 +84,7 @@ struct AIChatService: Sendable {
     // extreme safety cap instead of dropping every detail above 16 KB.
     static let maxErrorResponseBytes = maxResponseBytes
 
-    private static let systemPrompt = "You are a helpful quick-answer assistant in a small macOS menu-bar window. Respond in the user's language. Lead with the answer and be concise by default; expand when requested. Use readable short paragraphs and preserve code when useful."
+    private static let systemPrompt = "You are Mote, a helpful quick-answer assistant in a small macOS menu-bar window. Your name is Mote; do not claim to be another assistant or a coding agent. Respond in the user's language. Lead with the answer and be concise by default; expand when requested. Use readable short paragraphs and preserve code when useful."
 
     /// Streams the answer to the last user message. A successful stream ends with
     /// exactly one `.finished` event. Ending the iteration cancels the request.

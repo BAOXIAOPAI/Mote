@@ -108,6 +108,8 @@ struct AIChatServiceTests {
         let sent = try #require(json["messages"] as? [[String: String]])
         #expect(sent.count == 4)
         #expect(sent.first?["role"] == "system")
+        #expect(sent.first?["content"]?.hasPrefix("You are Mote,") == true)
+        #expect(sent.first?["content"]?.contains("Your name is Mote") == true)
         #expect(Array(sent.dropFirst()) == messages.map { ["role": $0.role, "content": $0.content] })
     }
 
@@ -127,6 +129,29 @@ struct AIChatServiceTests {
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(json["max_completion_tokens"] as? Int == 900)
         #expect(json["max_tokens"] == nil)
+    }
+
+    @Test(arguments: [AISystemRole.system, .developer])
+    func chatAndConnectionTestShareMoteIdentity(role: AISystemRole) async throws {
+        let config = AIConfiguration(baseURL: "https://example.com/v1", model: "model", apiKey: "test-key",
+                                     streaming: false, systemRole: role)
+        ChatEndpointURLProtocol.configure(body: completion(content: "Mote"))
+        let question = [ChatMessage(role: "user", content: "你是谁")]
+        _ = try await streamChat(question, configuration: config)
+        let streamed = try sentMessages()
+        _ = try await makeChatService().reply(to: question, configuration: config)
+        let replied = try sentMessages()
+        #expect(streamed == replied)
+        #expect(replied.first?["role"] == role.rawValue)
+        #expect(replied.first?["content"]?.hasPrefix("You are Mote,") == true)
+        #expect(replied.first?["content"]?.contains("do not claim to be another assistant or a coding agent") == true)
+        #expect(replied.last?["content"] == "你是谁")
+    }
+
+    private func sentMessages() throws -> [[String: String]] {
+        let body = try #require(ChatEndpointURLProtocol.capturedRequest?.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        return try #require(json["messages"] as? [[String: String]])
     }
 
     @Test func requestCanDisableStreamingAndOmitSystemMessage() async throws {

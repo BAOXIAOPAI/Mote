@@ -395,7 +395,8 @@ struct ChatConversationTests {
     }
 
     private func descendants(_ view: NSView) -> [NSView] {
-        [view] + view.subviews.flatMap { descendants($0) }
+        let children = (view as? NSStackView)?.views ?? view.subviews
+        return [view] + children.flatMap { descendants($0) }
     }
 
     private func waitFor(_ predicate: () -> Bool) async throws {

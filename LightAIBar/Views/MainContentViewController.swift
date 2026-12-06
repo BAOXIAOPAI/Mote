@@ -40,7 +40,7 @@ final class MainContentViewController: NSViewController {
         addChild(translationVC)
         addChild(historyVC)
         addChild(settingsVC)
-        chatVC.onExpansionChange = { [weak self] _ in
+        chatVC.onPreferredSizeChange = { [weak self] in
             self?.updateContentWidth()
         }
         historyVC.onSelectConversation = { [weak self] conversation in

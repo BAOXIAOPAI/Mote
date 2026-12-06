@@ -29,7 +29,7 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
 
     static let expandedPreferenceKey = "chat.expanded"
     private(set) var isExpanded: Bool
-    var onExpansionChange: ((Bool) -> Void)?
+    var onPreferredSizeChange: (() -> Void)?
 
     init(session: ChatSession = ChatSession(), settings: AISettings = .shared,
          attachmentProcessor: ChatAttachmentProcessor? = nil, defaults: UserDefaults = .standard,
@@ -50,6 +50,8 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
     private let input = ChatInputTextView()
     private let attachmentStrip = ChatAttachmentStrip()
     private let status = NSTextField(wrappingLabelWithString: "")
+    private let transcriptCard = SurfaceCardView(radius: 16)
+    private var answerActions: NSStackView!
     private var transcriptScroll: NSScrollView!
     private var transcriptHeight: NSLayoutConstraint!
     private var sendButton: NSButton!
@@ -123,7 +125,6 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         }
         transcript.setAccessibilityLabel(String(localized: "Conversation"))
         transcript.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue]
-        let transcriptCard = SurfaceCardView(radius: 16)
         transcriptCard.translatesAutoresizingMaskIntoConstraints = false
         transcriptScroll.translatesAutoresizingMaskIntoConstraints = false
         transcriptCard.addSubview(transcriptScroll)
@@ -181,19 +182,15 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
             composer.topAnchor.constraint(equalTo: inputCard.topAnchor, constant: 10),
             composer.bottomAnchor.constraint(equalTo: inputCard.bottomAnchor, constant: -10),
         ])
-        let hint = NSTextField(wrappingLabelWithString: String(localized: "Return to send · Shift-Return for a new line"))
-        hint.font = .systemFont(ofSize: 10)
-        hint.textColor = .secondaryLabelColor
-        hint.alignment = .center
-        hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         status.font = .systemFont(ofSize: 11)
         status.maximumNumberOfLines = 3
         status.isSelectable = true
         status.textColor = .secondaryLabelColor
-        let answerActions = NSStackView(views: [hint, NSView(), copyButton, regenerateButton])
+        answerActions = NSStackView(views: [NSView(), copyButton, regenerateButton])
         answerActions.spacing = 4
         answerActions.alignment = .centerY
-        let stack = NSStackView(views: [toolbar, transcriptCard, status, inputCard, answerActions])
+        let stack = NSStackView(views: [toolbar, transcriptCard, status, inputCard, answerActions!])
+        stack.detachesHiddenViews = true
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
@@ -319,12 +316,24 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         attachmentButton.isEnabled = !session.isSending && processor != nil
         microphoneButton.isEnabled = !session.isSending
         attachmentStrip.update(session.attachments, enabled: !session.isSending, processor: processor)
-        status.stringValue = session.error ?? (session.isSending ? String(localized: "Contacting the AI service…")
-            : importingCount > 0 ? String(localized: "Processing attachments…")
-            : String(localized: "Follow-ups include the full conversation · New Chat starts over"))
+        let hidesTranscript = session.messages.isEmpty && session.pendingQuestion == nil
+        let hidesActions = session.messages.last?.role != "assistant"
+        let statusText = session.error ?? (session.isSending ? String(localized: "Contacting the AI service…")
+            : importingCount > 0 ? String(localized: "Processing attachments…") : "")
+        let sizeChanged = transcriptCard.isHidden != hidesTranscript || answerActions.isHidden != hidesActions
+            || status.stringValue != statusText
+        transcriptCard.isHidden = hidesTranscript
+        answerActions.isHidden = hidesActions
+        status.stringValue = statusText
+        status.isHidden = statusText.isEmpty
         status.toolTip = session.error
         status.textColor = session.error == nil ? .secondaryLabelColor : .systemRed
         updateSpeechButton()
+        if sizeChanged {
+            // 隐藏 arranged view 后子视图变矮，不保证触发父控制器的 layout；主动通知面板收紧。
+            view.layoutSubtreeIfNeeded()
+            onPreferredSizeChange?()
+        }
     }
 
     private var isTranscriptAtBottom: Bool {
@@ -344,7 +353,7 @@ final class AIChatViewController: NSViewController, NSTextViewDelegate {
         defaults.set(isExpanded, forKey: Self.expandedPreferenceKey)
         transcriptHeight.constant = isExpanded ? 390 : 250
         updateExpansionButton()
-        onExpansionChange?(isExpanded)
+        onPreferredSizeChange?()
         view.needsLayout = true
     }
 

@@ -4,7 +4,17 @@ import Combine
 final class AITranslationSettingsViewController: NSViewController, NSWindowDelegate {
     private static var windowController: NSWindowController?
     private var settings: AppSettings { SharedEnvironment.shared.appSettings }
-    private let aiSettings = AISettings.shared
+    private let aiSettings: AISettings
+
+    init(aiSettings: AISettings = .shared) {
+        self.aiSettings = aiSettings
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        aiSettings = .shared
+        super.init(coder: coder)
+    }
     private let profiles = CapsulePopUpButton(frame: .zero, pullsDown: false)
     private let destination = NSTextField(labelWithString: "")
     private let promptScroll = NSTextView.scrollableTextView()
@@ -85,9 +95,10 @@ final class AITranslationSettingsViewController: NSViewController, NSWindowDeleg
     @objc private func updateDestination() {
         let id = selectedProfileID ?? aiSettings.activeProfileID
         let address = aiSettings.profiles.first { $0.id == id }.flatMap(addressLabel)
-        destination.stringValue = address.map { String(localized: "Sends source text to: \($0)") }
-            ?? String(localized: "No AI translation service is configured for this selection.")
-        destination.toolTip = destination.stringValue
+        // 已配置的地址已在模型选择器中显示，只在无法解析服务时展示错误。
+        destination.stringValue = address == nil
+            ? String(localized: "No AI translation service is configured for this selection.") : ""
+        destination.isHidden = address != nil
     }
 
     private func buildLayout() {
@@ -106,10 +117,8 @@ final class AITranslationSettingsViewController: NSViewController, NSWindowDeleg
         destination.textColor = .secondaryLabelColor
         destination.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         destination.lineBreakMode = .byTruncatingMiddle
-        let timeoutHint = makeHint(String(localized: "Uses the selected profile’s timeout from AI settings, not the Apple / Google timeout."))
         let promptLabel = NSTextField(labelWithString: String(localized: "Translation prompt template"))
         promptLabel.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
-        let promptHint = makeHint(String(localized: "Use {{sourceLang}} for the source language, {{targetLang}} for the target language, and {{text}} once for the source text."))
         validationLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         validationLabel.textColor = .systemRed
         validationLabel.isHidden = true
@@ -138,8 +147,8 @@ final class AITranslationSettingsViewController: NSViewController, NSWindowDeleg
         save.keyEquivalent = "\r"
         let buttons = NSStackView(views: [restore, NSView(), cancel, save])
         buttons.alignment = .centerY
-        let modelGroup = SettingsFormLayout.group([modelRow, destination, timeoutHint], spacing: 6)
-        let editorGroup = SettingsFormLayout.group([promptLabel, promptHint, SettingsFormLayout.input(promptScroll)], spacing: 6)
+        let modelGroup = SettingsFormLayout.group([modelRow, destination], spacing: 6)
+        let editorGroup = SettingsFormLayout.group([promptLabel, SettingsFormLayout.input(promptScroll)], spacing: 6)
         let form = SettingsFormLayout.column([modelGroup, editorGroup], spacing: 12)
         let inset: CGFloat = 16
         let scroll = SettingsFormLayout.scrollForm(form, inset: inset)
@@ -169,13 +178,6 @@ final class AITranslationSettingsViewController: NSViewController, NSWindowDeleg
             validationLabel.widthAnchor.constraint(equalTo: footer.widthAnchor),
             buttons.widthAnchor.constraint(equalTo: footer.widthAnchor),
         ])
-    }
-
-    private func makeHint(_ message: String) -> NSTextField {
-        let label = NSTextField(wrappingLabelWithString: message)
-        label.textColor = .secondaryLabelColor
-        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        return label
     }
 
     @objc private func restoreDefault() {

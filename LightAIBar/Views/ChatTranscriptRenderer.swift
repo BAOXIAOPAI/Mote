@@ -93,12 +93,7 @@ struct ChatTranscriptRenderer {
         func add(_ string: String, _ attributes: [NSAttributedString.Key: Any]) {
             text.append(NSAttributedString(string: string, attributes: attributes))
         }
-        guard !state.messages.isEmpty || state.pendingQuestion != nil else {
-            add(String(localized: "Ask anything"), title)
-            add("\n\n" + String(localized: "Explain a concept, rewrite a sentence, or ask a follow-up."), hint)
-            add("\n\n" + String(localized: "Your questions and conversation are sent to your configured AI service. Chat history is stored locally until you delete it."), notice)
-            return text
-        }
+        guard !state.messages.isEmpty || state.pendingQuestion != nil else { return text }
         var turns = state.messages
         if let question = state.pendingQuestion {
             turns.append(ChatMessage(role: "user", content: question, attachments: state.pendingAttachments))
@@ -165,16 +160,8 @@ struct ChatTranscriptRenderer {
         attributes(size: 13, weight: .medium, color: .labelColor)
     }
 
-    private static var title: [NSAttributedString.Key: Any] {
-        attributes(size: 22, weight: .semibold, color: .labelColor)
-    }
-
     private static var hint: [NSAttributedString.Key: Any] {
         attributes(size: 13, color: .secondaryLabelColor)
-    }
-
-    private static var notice: [NSAttributedString.Key: Any] {
-        attributes(size: 11, color: .secondaryLabelColor)
     }
 
     private static var attachmentLabel: [NSAttributedString.Key: Any] {

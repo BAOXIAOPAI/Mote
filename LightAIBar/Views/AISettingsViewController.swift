@@ -109,7 +109,6 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
     }
 
     private func buildLayout() {
-        let description = hint(String(localized: "Use an OpenAI-compatible Chat Completions service. Quick Chat uses the active profile. AI Translation can follow it or use a different profile."))
         profilePopup.target = self
         profilePopup.action = #selector(selectProfile)
         let addProfile = SettingsFormLayout.button("+", target: self, action: #selector(addProfile))
@@ -235,9 +234,6 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         advancedRow.distribution = .fillEqually
         advancedRow.spacing = 16
 
-        let keyHint = hint(settings.usesDevelopmentCredentialFile
-            ? String(localized: "Development build: credentials are stored in a private local file, not Keychain (not encrypted). Do not use production secrets. Rebuilding keeps them.")
-            : String(localized: "Stored in Keychain per service origin. The saved value is never displayed here."))
         let statusLabel = self.statusLabel
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         statusLabel.maximumNumberOfLines = 3
@@ -251,11 +247,11 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         buttons.spacing = 8
 
         let service = SettingsFormLayout.group([
-            description, profiles, endpointGroup, exactURL,
+            profiles, endpointGroup, exactURL,
             fieldGroup(title: String(localized: "Model"), field: modelRow),
         ])
         let credentials = SettingsFormLayout.group([
-            fieldGroup(title: String(localized: "API key"), field: apiKeyField, note: keyHint),
+            fieldGroup(title: String(localized: "API key"), field: apiKeyField),
             removeKeyButton,
             fieldGroup(title: String(localized: "Authentication"), field: authPopup),
             headersGroup,
@@ -268,7 +264,6 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
             streamingButton,
             fieldGroup(title: String(localized: "Reasoning display"), field: reasoningPopup),
             capabilities,
-            hint(String(localized: "Tools are optional. Only the local UTC clock is available; unknown tools are rejected and calls are limited to three rounds.")),
             fieldGroup(title: String(localized: "Output token limit"), field: tokenRow),
             advancedRow,
         ])
@@ -296,15 +291,6 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
         var children: [NSView] = [label, input]
         if let note { children.append(note) }
         return SettingsFormLayout.column(children, spacing: 4)
-    }
-
-    private func hint(_ text: String) -> NSTextField {
-        let label = NSTextField(wrappingLabelWithString: text)
-        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        label.textColor = .secondaryLabelColor
-        label.maximumNumberOfLines = 0
-        label.translatesAutoresizingMaskIntoConstraints = false
-        return label
     }
 
     private func loadActiveProfile() {
@@ -589,7 +575,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
                 if (try? configuration.endpointURL()) == nil {
                     setStatus(String(localized: "Saved without an API key. Enter a key before sending with this profile."), isError: true)
                 } else {
-                    setStatus(String(localized: "Saved. The current conversation is unchanged."))
+                    setStatus(String(localized: "Saved"))
                 }
             }
             return true
@@ -614,7 +600,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
                 do {
                     _ = try await AIChatService().reply(to: [ChatMessage(role: "user", content: "Reply with OK.")], configuration: configuration)
                     guard !Task.isCancelled, let self else { return }
-                    self.setStatus(String(localized: "The service returned a complete answer. Save to use this profile."))
+                    self.setStatus(String(localized: "Connection successful"))
                     self.finishTest()
                 } catch {
                     guard !Task.isCancelled, let self else { return }
@@ -648,7 +634,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
                     } else {
                         self.modelPopup.insertItem(withTitle: String(localized: "Select a model"), at: 0)
                         self.modelPopup.selectItem(at: 0)
-                        self.setStatus(String(localized: "Select a model or keep editing its ID."))
+                        self.setStatus("")
                     }
                 } catch {
                     guard !Task.isCancelled, let self else { return }
@@ -682,7 +668,6 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
     @objc private func addProfile() {
         let alert = NSAlert()
         alert.messageText = String(localized: "New AI profile")
-        alert.informativeText = String(localized: "Give this API configuration a short name.")
         let nameField = NSTextField(string: "")
         nameField.placeholderString = String(localized: "For example, Local model")
         nameField.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
@@ -750,6 +735,7 @@ final class AISettingsViewController: NSViewController, NSWindowDelegate, NSText
 
     private func setStatus(_ text: String, isError: Bool = false) {
         statusLabel.stringValue = text
+        statusLabel.isHidden = text.isEmpty
         statusLabel.toolTip = text
         statusLabel.isSelectable = true
         statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
