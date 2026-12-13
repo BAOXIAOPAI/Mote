@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import Darwin
 import Testing
-@testable import LightAIBar
+@testable import Mote
 
 @Suite(.serialized)
 @MainActor
@@ -26,9 +26,10 @@ struct AIDevelopmentCredentialStoreTests {
     @Test func factoryFailsClosedForMispackagedLocalBuildsAndKeepsReleaseIsolated() throws {
         let f = Fixture()
         defer { f.cleanUp() }
+        #expect(AICredentialStoreFactory.developmentBundleID == "com.baoxiaopai.Mote.dev")
         let isLocal = AICredentialStoreFactory.usesDevelopmentFile(
             bundleID: AICredentialStoreFactory.developmentBundleID, marker: AICredentialStoreFactory.storageMarker)
-        for id in [nil, "com.baoxiaopai.LightAIBar", "com.example.Other.dev"] {
+        for id in [nil, "com.baoxiaopai.Mote", "com.example.Other.dev"] {
             #expect(!AICredentialStoreFactory.usesDevelopmentFile(bundleID: id, marker: AICredentialStoreFactory.storageMarker))
             let store = AICredentialStoreFactory.makeDefault(bundleID: id, marker: AICredentialStoreFactory.storageMarker,
                                                             applicationSupportDirectory: f.root)

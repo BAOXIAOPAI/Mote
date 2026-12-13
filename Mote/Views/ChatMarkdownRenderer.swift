@@ -436,7 +436,9 @@ struct ChatMarkdownRenderer {
             result.append(NSAttributedString(string: "\n", attributes: labelAttributes))
         }
         if !codeBlock.code.isEmpty {
-            result.append(NSAttributedString(string: codeBlock.code, attributes: codeAttributes))
+            let body = NSMutableAttributedString(string: codeBlock.code, attributes: codeAttributes)
+            CodeSyntaxHighlighter.apply(to: body, language: codeBlock.language)
+            result.append(body)
         }
         if result.length > start {
             applyBlockSpacing(to: result, range: NSRange(location: start, length: result.length - start), before: 10, after: 10)

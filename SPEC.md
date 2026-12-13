@@ -1,6 +1,6 @@
 # Mote 翻译功能规格
 
-本文继承自 LingoBar 的翻译功能规格，保留原项目的历史存储路径说明；Mote 的当前数据位置见 [README.md](README.md)，快问对话规格见 [CHAT_SPEC.md](CHAT_SPEC.md)。
+本文继承自 LingoBar 的翻译功能规格。Mote 的本机数据位置见 [README.md](README.md)，快问对话规格见 [CHAT_SPEC.md](CHAT_SPEC.md)。
 
 ## 一、产品概述
 
@@ -188,7 +188,7 @@ App 当前支持以下翻译引擎，用户按需启用并排序：
 | 翻译历史 | SwiftData | macOS 15+ 原生数据框架，支持搜索和排序 |
 | 语言选择状态 | UserDefaults | 上次选择的输入/输出语言 |
 
-**原 LingoBar 的 SwiftData 存储路径（历史说明）**：因非沙盒分发，原项目的 SwiftData store 显式落在 `~/Library/Application Support/LingoBar/default.store`（含 `-wal` / `-shm`），不允许放到 Application Support 根目录与其他 App 文件混在一起
+Mote 将快问与翻译历史保存在 `~/Library/Application Support/<Bundle ID>/default.store`，同目录包含 SQLite 的 `-wal` 和 `-shm` 文件。正式版使用 `com.baoxiaopai.Mote`，本地开发版使用 `com.baoxiaopai.Mote.dev`。
 
 ---
 

@@ -18,6 +18,7 @@
 		ABAFAAF975D76991171C2493 /* ChatAttachmentProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05D5F86D4F9529DC1515D2B4 /* ChatAttachmentProcessorTests.swift */; };
 		F8E99C1ADE23F624C9FF53AB /* ChatTranscriptRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F62031A48A390BF104A076B /* ChatTranscriptRenderer.swift */; };
 		BC97A0C68C062640EB915874 /* ChatMarkdownRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1D86B2E5763C38294E218E3 /* ChatMarkdownRenderer.swift */; };
+		720A6C4384BD4D4095505161 /* CodeSyntaxHighlighter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E14EB3B35413499CAD63953F /* CodeSyntaxHighlighter.swift */; };
 		E3128348B3C9FE3E45291FD4 /* ChatInputTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F5D8CD0DA0BD5AF89FB156 /* ChatInputTextView.swift */; };
 		3C0839463AEE2C703C5D6B50 /* SpeechInputService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16CDCD7ACFE8FCA2991A1CC2 /* SpeechInputService.swift */; };
 		4B025B4727BC117F0C86B6A6 /* ChatAttachmentProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B478122BEC16AEA5AE352BF2 /* ChatAttachmentProcessor.swift */; };
@@ -37,7 +38,7 @@
 		6275FBE80F35FAD1545D2E53 /* AppleTranslationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92375AEE639DC4A151AF8B1C /* AppleTranslationEngine.swift */; };
 		9B5CA0031A2B3C4D5E6F7A03 /* AppleTranslationHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B5CA0041A2B3C4D5E6F7A04 /* AppleTranslationHost.swift */; };
 		7549869EFC93129DE856E9BC /* TranslationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C83635AFD914DC00A671E2DB /* TranslationManager.swift */; };
-		7E6D8211640D60AFFC114E53 /* LightAIBarApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E13DE44F429E74AE2958C5AB /* LightAIBarApp.swift */; };
+		7E6D8211640D60AFFC114E53 /* MoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E13DE44F429E74AE2958C5AB /* MoteApp.swift */; };
 		80C8B5D6E2DD4F2F6ABAC7F3 /* StatusBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F22C17A40FD84A539D800FF2 /* StatusBarController.swift */; };
 		830718572CC720CB2968C055 /* TranslationEngineProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94010C6E2A6AD2DBED122DA2 /* TranslationEngineProtocol.swift */; };
 		8E020B725A5546F1B32EA20E /* KeyboardShortcuts in Frameworks */ = {isa = PBXBuildFile; productRef = 716777C20879DAC936BBE255 /* KeyboardShortcuts */; };
@@ -78,7 +79,7 @@
 			containerPortal = 325894D56EED2A30695F0AF4 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = C5BD5F8AE0AFD9B020D78CE5;
-			remoteInfo = LightAIBar;
+			remoteInfo = Mote;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -94,6 +95,7 @@
 		05D5F86D4F9529DC1515D2B4 /* ChatAttachmentProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAttachmentProcessorTests.swift; sourceTree = "<group>"; };
 		2F62031A48A390BF104A076B /* ChatTranscriptRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTranscriptRenderer.swift; sourceTree = "<group>"; };
 		E1D86B2E5763C38294E218E3 /* ChatMarkdownRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMarkdownRenderer.swift; sourceTree = "<group>"; };
+		E14EB3B35413499CAD63953F /* CodeSyntaxHighlighter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeSyntaxHighlighter.swift; sourceTree = "<group>"; };
 		52F5D8CD0DA0BD5AF89FB156 /* ChatInputTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatInputTextView.swift; sourceTree = "<group>"; };
 		16CDCD7ACFE8FCA2991A1CC2 /* SpeechInputService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechInputService.swift; sourceTree = "<group>"; };
 		B478122BEC16AEA5AE352BF2 /* ChatAttachmentProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAttachmentProcessor.swift; sourceTree = "<group>"; };
@@ -103,13 +105,13 @@
 		CA71C0A10000000000000002 /* ChatConversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatConversation.swift; sourceTree = "<group>"; };
 		0150D98D6B12EB86FB0410CB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		1E5537D336DEEC1B936D96B3 /* SettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewController.swift; sourceTree = "<group>"; };
-		3BB0E11B08247F4CCEF59B00 /* LightAIBar.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LightAIBar.entitlements; sourceTree = "<group>"; };
+		3BB0E11B08247F4CCEF59B00 /* Mote.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Mote.entitlements; sourceTree = "<group>"; };
 		472032D3ADEF940B8C36124B /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7B1CA0061A2B3C4D5E6F7A06 /* StatusBarPopoverPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarPopoverPanel.swift; sourceTree = "<group>"; };
 		7093686D2D85FC4B0B9835B8 /* MainContentViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainContentViewController.swift; sourceTree = "<group>"; };
 		7A4AB511711FCAE808F40CE2 /* GoogleTranslationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleTranslationEngine.swift; sourceTree = "<group>"; };
 		8245025723E10B60B6CA8B5F /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
-		86CCE34FE28599C8F673221A /* LightAIBar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LightAIBar.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		86CCE34FE28599C8F673221A /* Mote.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mote.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8CC65F4B4D435E4F84054B84 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		91BCA0A029DAB6CCF713644D /* LanguagePopUpButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguagePopUpButton.swift; sourceTree = "<group>"; };
 		92375AEE639DC4A151AF8B1C /* AppleTranslationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleTranslationEngine.swift; sourceTree = "<group>"; };
@@ -121,7 +123,7 @@
 		9B5CA0021A2B3C4D5E6F7A02 /* GrowingTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrowingTextView.swift; sourceTree = "<group>"; };
 		C83635AFD914DC00A671E2DB /* TranslationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationManager.swift; sourceTree = "<group>"; };
 		D8A64AABB61630466EC570E5 /* TranslationRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationRecord.swift; sourceTree = "<group>"; };
-		E13DE44F429E74AE2958C5AB /* LightAIBarApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightAIBarApp.swift; sourceTree = "<group>"; };
+		E13DE44F429E74AE2958C5AB /* MoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoteApp.swift; sourceTree = "<group>"; };
 		EAC9720D2BE50110A642324E /* SupportedLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportedLanguage.swift; sourceTree = "<group>"; };
 		EB8355911F9853DA35945A50 /* HistoryViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryViewController.swift; sourceTree = "<group>"; };
 		F05BF58AC8CE030FE0D6DF21 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
@@ -137,7 +139,7 @@
 		31A5AFFF79B54836B051EB59 /* SearchPillField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchPillField.swift; sourceTree = "<group>"; };
 		2BCC471333D7B429C6C3F6F3 /* HistoryRowCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryRowCell.swift; sourceTree = "<group>"; };
 		F4DB075E7D39407184808A1C /* GoogleTranslationEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleTranslationEngineTests.swift; sourceTree = "<group>"; };
-		A042F980F82A455C9A4C46F7 /* LightAIBarTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LightAIBarTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A042F980F82A455C9A4C46F7 /* MoteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MoteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D3C000000000000000000002 /* AIDevelopmentCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIDevelopmentCredentialStore.swift; sourceTree = "<group>"; };
 		CB69F24A2A147F8FED15B325 /* AISettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISettings.swift; sourceTree = "<group>"; };
 		2220C18DBE5329E47BE07601 /* AISettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISettingsViewController.swift; sourceTree = "<group>"; };
@@ -170,7 +172,7 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		05AED4B92FD665F020BF7D9C /* LightAIBar */ = {
+		05AED4B92FD665F020BF7D9C /* Mote */ = {
 			isa = PBXGroup;
 			children = (
 				B56C6A9D4ED712793F17109F /* InfoPlist.xcstrings */,
@@ -179,15 +181,15 @@
 				94F6991EFB9E9619C3697198 /* AppState.swift */,
 				0150D98D6B12EB86FB0410CB /* Assets.xcassets */,
 				8CC65F4B4D435E4F84054B84 /* Info.plist */,
-				3BB0E11B08247F4CCEF59B00 /* LightAIBar.entitlements */,
-				E13DE44F429E74AE2958C5AB /* LightAIBarApp.swift */,
+				3BB0E11B08247F4CCEF59B00 /* Mote.entitlements */,
+				E13DE44F429E74AE2958C5AB /* MoteApp.swift */,
 				F05BF58AC8CE030FE0D6DF21 /* Localizable.xcstrings */,
 				D75A9AFB90691F6BD6216A92 /* Models */,
 				68E159CCE74D63446466DCB6 /* Services */,
 				9615B9B6D6BCC481DC6BB69F /* StatusBar */,
 				AFF3FC73A5AE70641AB21E85 /* Views */,
 			);
-			path = LightAIBar;
+			path = Mote;
 			sourceTree = "<group>";
 		};
 		68E159CCE74D63446466DCB6 /* Services */ = {
@@ -213,8 +215,8 @@
 		6E586DDE0840E6B843A76877 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				86CCE34FE28599C8F673221A /* LightAIBar.app */,
-				A042F980F82A455C9A4C46F7 /* LightAIBarTests.xctest */,
+				86CCE34FE28599C8F673221A /* Mote.app */,
+				A042F980F82A455C9A4C46F7 /* MoteTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -232,8 +234,8 @@
 		A892740763E9F3A17714B3BA = {
 			isa = PBXGroup;
 			children = (
-				05AED4B92FD665F020BF7D9C /* LightAIBar */,
-				DB436EA61C0A475B8740ED2A /* LightAIBarTests */,
+				05AED4B92FD665F020BF7D9C /* Mote */,
+				DB436EA61C0A475B8740ED2A /* MoteTests */,
 				6E586DDE0840E6B843A76877 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -243,6 +245,7 @@
 			children = (
 				2F62031A48A390BF104A076B /* ChatTranscriptRenderer.swift */,
 				E1D86B2E5763C38294E218E3 /* ChatMarkdownRenderer.swift */,
+				E14EB3B35413499CAD63953F /* CodeSyntaxHighlighter.swift */,
 				52F5D8CD0DA0BD5AF89FB156 /* ChatInputTextView.swift */,
 				2220C18DBE5329E47BE07601 /* AISettingsViewController.swift */,
 				A17A11000000000000000004 /* AITranslationSettingsViewController.swift */,
@@ -278,7 +281,7 @@
 			path = Models;
 			sourceTree = "<group>";
 		};
-		DB436EA61C0A475B8740ED2A /* LightAIBarTests */ = {
+		DB436EA61C0A475B8740ED2A /* MoteTests */ = {
 			isa = PBXGroup;
 			children = (
 				A8D000000000000000000004 /* MoteIconTests.swift */,
@@ -295,15 +298,15 @@
 				A17A11000000000000000006 /* AITranslationEngineTests.swift */,
 				F4DB075E7D39407184808A1C /* GoogleTranslationEngineTests.swift */,
 			);
-			path = LightAIBarTests;
+			path = MoteTests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		92413EDF2D8B4C3AA11EE658 /* LightAIBarTests */ = {
+		92413EDF2D8B4C3AA11EE658 /* MoteTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 82581FF8523743D5B5C0C99E /* Build configuration list for PBXNativeTarget "LightAIBarTests" */;
+			buildConfigurationList = 82581FF8523743D5B5C0C99E /* Build configuration list for PBXNativeTarget "MoteTests" */;
 			buildPhases = (
 				970224793AA249F1A9364E86 /* Sources */,
 				4FAA02F8273C419792332014 /* Frameworks */,
@@ -314,16 +317,16 @@
 			dependencies = (
 				E138EB6C3CAB4D7CB64F97FF /* PBXTargetDependency */,
 			);
-			name = LightAIBarTests;
+			name = MoteTests;
 			packageProductDependencies = (
 			);
-			productName = LightAIBarTests;
-			productReference = A042F980F82A455C9A4C46F7 /* LightAIBarTests.xctest */;
+			productName = MoteTests;
+			productReference = A042F980F82A455C9A4C46F7 /* MoteTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
-		C5BD5F8AE0AFD9B020D78CE5 /* LightAIBar */ = {
+		C5BD5F8AE0AFD9B020D78CE5 /* Mote */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 3D417F30911C627F2C509582 /* Build configuration list for PBXNativeTarget "LightAIBar" */;
+			buildConfigurationList = 3D417F30911C627F2C509582 /* Build configuration list for PBXNativeTarget "Mote" */;
 			buildPhases = (
 				514A5B42628B8A77061294C2 /* Sources */,
 				D0E96ED38FD3AA219DFDC811 /* Resources */,
@@ -333,12 +336,12 @@
 			);
 			dependencies = (
 			);
-			name = LightAIBar;
+			name = Mote;
 			packageProductDependencies = (
 				716777C20879DAC936BBE255 /* KeyboardShortcuts */,
 			);
-			productName = LightAIBar;
-			productReference = 86CCE34FE28599C8F673221A /* LightAIBar.app */;
+			productName = Mote;
+			productReference = 86CCE34FE28599C8F673221A /* Mote.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -356,7 +359,7 @@
 					};
 				};
 			};
-			buildConfigurationList = A54F1A0F5048102335292430 /* Build configuration list for PBXProject "LightAIBar" */;
+			buildConfigurationList = A54F1A0F5048102335292430 /* Build configuration list for PBXProject "Mote" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -374,8 +377,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				C5BD5F8AE0AFD9B020D78CE5 /* LightAIBar */,
-				92413EDF2D8B4C3AA11EE658 /* LightAIBarTests */,
+				C5BD5F8AE0AFD9B020D78CE5 /* Mote */,
+				92413EDF2D8B4C3AA11EE658 /* MoteTests */,
 			);
 		};
 /* End PBXProject section */
@@ -427,6 +430,7 @@
 			files = (
 				F8E99C1ADE23F624C9FF53AB /* ChatTranscriptRenderer.swift in Sources */,
 				BC97A0C68C062640EB915874 /* ChatMarkdownRenderer.swift in Sources */,
+				720A6C4384BD4D4095505161 /* CodeSyntaxHighlighter.swift in Sources */,
 				E3128348B3C9FE3E45291FD4 /* ChatInputTextView.swift in Sources */,
 				3C0839463AEE2C703C5D6B50 /* SpeechInputService.swift in Sources */,
 				4B025B4727BC117F0C86B6A6 /* ChatAttachmentProcessor.swift in Sources */,
@@ -448,7 +452,7 @@
 				0EFCDDA2BB6FCADEEA20F0C7 /* GoogleTranslationEngine.swift in Sources */,
 				AFFB0EFDF9B68286229EB857 /* HistoryViewController.swift in Sources */,
 				4AD45CE2FD8CD4FC171FF397 /* LanguagePopUpButton.swift in Sources */,
-				7E6D8211640D60AFFC114E53 /* LightAIBarApp.swift in Sources */,
+				7E6D8211640D60AFFC114E53 /* MoteApp.swift in Sources */,
 				22F21DC20CE4BC72D001AC36 /* SettingsViewController.swift in Sources */,
 				B1B1CAFE1A2B3C4D5E6F7A01 /* EngineSettingsViewController.swift in Sources */,
 				A8D000000000000000000001 /* MoteIcon.swift in Sources */,
@@ -479,7 +483,7 @@
 /* Begin PBXTargetDependency section */
 		E138EB6C3CAB4D7CB64F97FF /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = C5BD5F8AE0AFD9B020D78CE5 /* LightAIBar */;
+			target = C5BD5F8AE0AFD9B020D78CE5 /* Mote */;
 			targetProxy = F5DF5E1B225F4A1B85FF2768 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
@@ -497,12 +501,12 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.baoxiaopai.LightAIBarTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.baoxiaopai.MoteTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LightAIBar.app/Contents/MacOS/LightAIBar";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mote.app/Contents/MacOS/Mote";
 			};
 			name = Debug;
 		};
@@ -518,12 +522,12 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.baoxiaopai.LightAIBarTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.baoxiaopai.MoteTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LightAIBar.app/Contents/MacOS/LightAIBar";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mote.app/Contents/MacOS/Mote";
 			};
 			name = Release;
 		};
@@ -651,21 +655,21 @@
 			buildSettings = {
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = LightAIBar/LightAIBar.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Mote/Mote.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = LightAIBar/Info.plist;
+				INFOPLIST_FILE = Mote/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.baoxiaopai.LightAIBar;
-				PRODUCT_NAME = LightAIBar;
+				PRODUCT_BUNDLE_IDENTIFIER = com.baoxiaopai.Mote;
+				PRODUCT_NAME = Mote;
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
@@ -677,21 +681,21 @@
 			buildSettings = {
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = LightAIBar/LightAIBar.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Mote/Mote.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = LightAIBar/Info.plist;
+				INFOPLIST_FILE = Mote/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.baoxiaopai.LightAIBar;
-				PRODUCT_NAME = LightAIBar;
+				PRODUCT_BUNDLE_IDENTIFIER = com.baoxiaopai.Mote;
+				PRODUCT_NAME = Mote;
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
@@ -701,7 +705,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		82581FF8523743D5B5C0C99E /* Build configuration list for PBXNativeTarget "LightAIBarTests" */ = {
+		82581FF8523743D5B5C0C99E /* Build configuration list for PBXNativeTarget "MoteTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				22901DFF95A545BD9BCB9BF4 /* Debug */,
@@ -710,7 +714,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
-		3D417F30911C627F2C509582 /* Build configuration list for PBXNativeTarget "LightAIBar" */ = {
+		3D417F30911C627F2C509582 /* Build configuration list for PBXNativeTarget "Mote" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				D2F334BE1F152EA6CC6A27B5 /* Debug */,
@@ -719,7 +723,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
-		A54F1A0F5048102335292430 /* Build configuration list for PBXProject "LightAIBar" */ = {
+		A54F1A0F5048102335292430 /* Build configuration list for PBXProject "Mote" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				9835B313957C276DEEE21805 /* Debug */,

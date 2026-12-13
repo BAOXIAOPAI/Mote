@@ -1,7 +1,7 @@
 import Foundation
 import os
 import Testing
-@testable import LightAIBar
+@testable import Mote
 
 @Suite(.serialized)
 struct AIChatServiceTests {
@@ -116,15 +116,15 @@ struct AIChatServiceTests {
     @Test func requestSupportsAlternateAuthenticationHeadersAndTokenLimitFields() async throws {
         let apiKeyConfiguration = AIConfiguration(baseURL: "https://example.com/v1", model: "model", apiKey: "secret-key",
                                                   authentication: .apiKey,
-                                                  customHeaders: ["HTTP-Referer": "https://lingobar.example", "X-Title": "LingoBar"],
+                                                  customHeaders: ["HTTP-Referer": "https://mote.example", "X-Title": "Mote"],
                                                   maxOutputTokens: 900, tokenLimitField: .maxCompletionTokens)
         ChatEndpointURLProtocol.configure(body: completion(content: "OK"))
         _ = try await streamChat(configuration: apiKeyConfiguration)
         let request = try #require(ChatEndpointURLProtocol.capturedRequest)
         #expect(request.value(forHTTPHeaderField: "api-key") == "secret-key")
         #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
-        #expect(request.value(forHTTPHeaderField: "HTTP-Referer") == "https://lingobar.example")
-        #expect(request.value(forHTTPHeaderField: "X-Title") == "LingoBar")
+        #expect(request.value(forHTTPHeaderField: "HTTP-Referer") == "https://mote.example")
+        #expect(request.value(forHTTPHeaderField: "X-Title") == "Mote")
         let body = try #require(request.httpBody)
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(json["max_completion_tokens"] as? Int == 900)

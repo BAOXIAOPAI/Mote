@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import LightAIBar
+@testable import Mote
 
 @Suite(.serialized)
 @MainActor
@@ -101,6 +101,147 @@ struct ChatMarkdownRendererTests {
         #expect(!rendered.string.contains("```"))
         #expect((attributes(at: "let value = 1", in: rendered)[.font] as? NSFont)?.familyName
             == NSFont.monospacedSystemFont(ofSize: 12, weight: .regular).familyName)
+    }
+
+    @Test func fencedTokensHaveDistinctDynamicColorsAndReadableContrast() throws {
+        let rendered = renderer.render("""
+        ```swift
+        let title: String = "Mote" // label
+        let count = 42
+        ```
+        ```json
+        {"name": "value"}
+        ```
+        """)
+        let colors = try ["let", "String", "\"Mote\"", "// label", "42", "\"name\""].map {
+            try color(at: $0, in: rendered)
+        }
+        #expect(try color(at: "\"value\"", in: rendered) == colors[2])
+        #expect(try color(at: "title", in: rendered) == NSColor.textColor)
+        #expect(!colors.contains(NSColor.textColor))
+
+        func luminance(_ color: NSColor) -> CGFloat {
+            func linear(_ value: CGFloat) -> CGFloat {
+                value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent) + 0.0722 * linear(color.blueComponent)
+        }
+        var light: [NSColor] = []
+        for mode in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try #require(NSAppearance(named: mode))
+            var resolved: [NSColor] = []
+            appearance.performAsCurrentDrawingAppearance {
+                resolved = colors.compactMap { $0.usingColorSpace(.sRGB) }
+            }
+            #expect(Set(resolved).count == colors.count)
+            // 用略偏灰的卡片底色，给半透明表面留出余量。
+            let gray: CGFloat = mode == .aqua ? 0.96 : 0.20
+            let background = luminance(NSColor(srgbRed: gray, green: gray, blue: gray, alpha: 1))
+            for foreground in resolved {
+                let ink = luminance(foreground)
+                #expect(foreground.alphaComponent == 1)
+                #expect((max(ink, background) + 0.05) / (min(ink, background) + 0.05) >= 4.5)
+            }
+            if mode == .aqua { light = resolved }
+            else { #expect(Set(light).isDisjoint(with: resolved)) }
+        }
+    }
+
+    @Test func stringsAndNestedCommentsProtectTheirContentsAndUTF16Offsets() throws {
+        let code = #"""
+        let message = "🧑🏽‍💻 你好 \" // 42" // actual
+        /* outer "quoted"
+           /* nested */ return 9
+        */ let value = 0xFF
+        """#
+        let rendered = renderer.render("前文 🥳\n```swift\n\(code)\n```")
+        let string = try color(at: "\"🧑🏽‍💻", in: rendered)
+        let comment = try color(at: "// actual", in: rendered)
+        #expect(string != comment)
+        #expect(try color(at: "42", in: rendered) == string)
+        #expect(try color(at: "quoted", in: rendered) == comment)
+        #expect(try color(at: "return", in: rendered) == comment)
+        #expect(try color(at: "let value", in: rendered) == color(at: "let message", in: rendered))
+        #expect(try color(at: "FF", in: rendered) == color(at: "0x", in: rendered))
+        #expect(attributes(at: "FF", in: rendered)[.chatCodeSource] as? String == code)
+    }
+
+    @Test func languageRulesAreScopedToEachFence() throws {
+        let sample = renderer.render("```swift\nlet n: Int = 12 // note\n```\n```json\n{\"key\": \"val\"}\n```")
+        let keyword = try color(at: "let", in: sample)
+        let key = try color(at: "\"key\"", in: sample)
+        let type = try color(at: "Int", in: sample)
+        let number = try color(at: "12", in: sample)
+        let string = try color(at: "\"val\"", in: sample)
+        let comment = try color(at: "// note", in: sample)
+        let cases: [(String, String, String, NSColor)] = [
+            ("PY", "def run():  # note", "def", keyword),
+            ("python", "n = 4 // 2 # note", "2", number),
+            ("python", "n = 4 // 2 # note", "# note", comment),
+            ("python", "s = \"\"\"hello\n# words\"\"\"", "# words", string),
+            ("sh", "echo $# 12 # args", "12", number),
+            ("sh", "echo $# 12 # args", "# args", comment),
+            ("js", "const s = `// template`", "template", string),
+            ("ts", "interface Point {}", "interface", keyword),
+            ("json", #"{"items":["a", "b", {"inner":2}]}"#, "inner", key),
+            ("bash", "echo $HOME", "$HOME", type),
+            ("go", "func main() {}", "func", keyword),
+            ("rs", "fn main() {}", "fn", keyword),
+            ("c", "#include <stdio.h>", "#include", type),
+            ("c++", "namespace demo {}", "namespace", keyword),
+            ("java", "@Override public void run() {}", "@Override", type),
+            ("sql", "SeLeCt 1 -- test", "SeLeCt", keyword),
+            ("html", "<div data-id='a'>text</div>", "data-id", key),
+            ("xml", "<!-- one\ntwo -->", "two", comment),
+            ("css", "a { color: #a2b3c4; }", "#a2b3c4", number),
+            ("yml", "my-key: true", "my-key", key),
+            ("toml", "name = 'value'", "name", key),
+        ]
+        for (language, code, probe, expected) in cases {
+            let rendered = renderer.render("~~~\(language)\n\(code)\n~~~")
+            #expect(try color(at: probe, in: rendered) == expected, "\(language) → \(probe)")
+        }
+        for language in ["", "unknown"] {
+            let plain = renderer.render("```\(language)\nlet x = 12\n```")
+            #expect(try color(at: "let", in: plain) == NSColor.textColor)
+        }
+    }
+
+    @Test func streamingPrefixesKeepStableColorsAndBlockMetadata() throws {
+        for fence in ["```\n```", "```swift\n```", "```swift\n", "~~~json"] {
+            #expect(renderer.extractCodeBlocks(from: fence) == [""])
+            #expect(renderer.render(fence).string == (fence.contains("swift") ? "swift\n" : fence.contains("json") ? "json\n" : ""))
+        }
+        var transcript = ChatTranscriptRenderer()
+        var state = ChatTranscriptRenderer.State(pendingQuestion: "Q")
+        let view = ChatTranscriptTextView()
+        let storage = try #require(view.textStorage)
+        let code = "let x = \"🧪\\\"你好\"\n/* comment\n */ let n = 1.25e-2"
+        let answer = "```swift\n\(code)\n```\n```json\n{\"items\":[\"a\",\"b\"],\"last\":true}\n```"
+        let reference = renderer.render(answer)
+        let keyword = try color(at: "let", in: reference)
+        let key = try color(at: "items", in: reference)
+        for character in answer {
+            state.partialAnswer.append(character)
+            let changed = transcript.render(state, into: storage)
+            #expect(changed)
+            if storage.string.contains("let x") { #expect(try color(at: "let x", in: storage) == keyword) }
+            if storage.string.contains("items") { #expect(try color(at: "items", in: storage) == key) }
+        }
+        #expect(try color(at: "\"b\"", in: storage) != key)
+        #expect(try color(at: "e-2", in: storage) == color(at: "1.25", in: storage))
+        for token in ["swift", "let x", "🧪", "comment", "1.25"] {
+            let index = (storage.string as NSString).range(of: token).location
+            let sources = view.copyMenuItems(at: index).compactMap { $0.representedObject as? String }
+            #expect(sources == [code, answer])
+            let attributes = attributes(at: token, in: storage)
+            #expect(attributes[.backgroundColor] == nil)
+            #expect((attributes[.paragraphStyle] as? NSParagraphStyle)?.lineBreakMode == .byCharWrapping)
+        }
+    }
+
+    private func color(at token: String, in rendered: NSAttributedString) throws -> NSColor {
+        try #require(attributes(at: token, in: rendered)[.foregroundColor] as? NSColor, "\(token) 缺少前景色")
     }
 
     @Test func rendersTaggedReasoningWithSubduedDynamicSystemStyle() {

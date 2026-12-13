@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import os
 import Testing
-@testable import LightAIBar
+@testable import Mote
 
 private actor ChatRequestGate {
     private var requests: [String: CheckedContinuation<[String], Never>] = [:]

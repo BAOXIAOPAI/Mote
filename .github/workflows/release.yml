@@ -54,8 +54,8 @@ jobs:
         run: |
           set -euo pipefail
           settings=$(xcodebuild \
-            -project LightAIBar.xcodeproj \
-            -scheme LightAIBar \
+            -project Mote.xcodeproj \
+            -scheme Mote \
             -configuration Release \
             -destination 'generic/platform=macOS' \
             -showBuildSettings)
@@ -136,15 +136,15 @@ jobs:
         with:
           xcode-version: '26.4.1'
 
-      - name: Build LightAIBar.app
+      - name: Build Mote.app
         env:
           ARCH: ${{ matrix.arch }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           xcodebuild \
-            -project LightAIBar.xcodeproj \
-            -scheme LightAIBar \
+            -project Mote.xcodeproj \
+            -scheme Mote \
             -configuration Release \
             -destination 'generic/platform=macOS' \
             -derivedDataPath build \

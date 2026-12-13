@@ -16,9 +16,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "C5BD5F8AE0AFD9B020D78CE5"
-               BuildableName = "LightAIBar.app"
-               BlueprintName = "LightAIBar"
-               ReferencedContainer = "container:LightAIBar.xcodeproj">
+               BuildableName = "Mote.app"
+               BlueprintName = "Mote"
+               ReferencedContainer = "container:Mote.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -36,9 +36,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "92413EDF2D8B4C3AA11EE658"
-               BuildableName = "LightAIBarTests.xctest"
-               BlueprintName = "LightAIBarTests"
-               ReferencedContainer = "container:LightAIBar.xcodeproj">
+               BuildableName = "MoteTests.xctest"
+               BlueprintName = "MoteTests"
+               ReferencedContainer = "container:Mote.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -58,9 +58,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "C5BD5F8AE0AFD9B020D78CE5"
-            BuildableName = "LightAIBar.app"
-            BlueprintName = "LightAIBar"
-            ReferencedContainer = "container:LightAIBar.xcodeproj">
+            BuildableName = "Mote.app"
+            BlueprintName = "Mote"
+            ReferencedContainer = "container:Mote.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -75,9 +75,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "C5BD5F8AE0AFD9B020D78CE5"
-            BuildableName = "LightAIBar.app"
-            BlueprintName = "LightAIBar"
-            ReferencedContainer = "container:LightAIBar.xcodeproj">
+            BuildableName = "Mote.app"
+            BlueprintName = "Mote"
+            ReferencedContainer = "container:Mote.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

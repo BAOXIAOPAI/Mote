@@ -6,7 +6,7 @@ import ImageIO
 import PDFKit
 import Testing
 import UniformTypeIdentifiers
-@testable import LightAIBar
+@testable import Mote
 
 /// 图片、PDF 和磁盘数据均在测试中生成；串行执行以限制大图 / 边界文件的峰值内存。
 @Suite(.serialized)
@@ -400,7 +400,7 @@ struct ChatAttachmentProcessorTests {
         #expect(throws: ChatAttachmentError.invalidFileURL) { try ChatAttachmentProcessor(applicationSupportDirectory: remote) }
         let processor = try ChatAttachmentProcessor()
         #expect(processor.storageDirectory.lastPathComponent == "chat-attachments")
-        #expect(processor.storageDirectory.deletingLastPathComponent().lastPathComponent == (Bundle.main.bundleIdentifier ?? "com.baoxiaopai.LightAIBar"))
+        #expect(processor.storageDirectory.deletingLastPathComponent().lastPathComponent == (Bundle.main.bundleIdentifier ?? "com.baoxiaopai.Mote"))
     }
 
     @Test func concurrentCallersCanProcessAndSaveWithoutSharedMutableModels() async throws {
@@ -464,12 +464,12 @@ private struct AttachmentTestWorkspace {
     let url: URL
 
     init() throws {
-        url = FileManager.default.temporaryDirectory.appendingPathComponent("LightAIBar-AttachmentTests-\(UUID().uuidString)", isDirectory: true)
+        url = FileManager.default.temporaryDirectory.appendingPathComponent("Mote-AttachmentTests-\(UUID().uuidString)", isDirectory: true)
             .standardizedFileURL.resolvingSymlinksInPath()
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
 
-    func processor(bundleIdentifier: String = "test.LightAIBar.Attachments") throws -> ChatAttachmentProcessor {
+    func processor(bundleIdentifier: String = "test.Mote.Attachments") throws -> ChatAttachmentProcessor {
         try ChatAttachmentProcessor(applicationSupportDirectory: url.appendingPathComponent("Application Support", isDirectory: true),
             bundleIdentifier: bundleIdentifier)
     }

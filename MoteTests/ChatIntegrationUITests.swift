@@ -4,7 +4,7 @@ import Foundation
 import os
 import SwiftData
 import Testing
-@testable import LightAIBar
+@testable import Mote
 
 // Keep SharedEnvironment mutations in the existing serialized history/UI suite.
 @MainActor
@@ -495,6 +495,51 @@ extension ChatConversationTests {
         #expect(transcript.textStorage?.attribute(.chatQuestionSurface, at: index, effectiveRange: nil) != nil)
     }
 
+    @Test func highlightedSwiftFitsCompactChatInBothAppearances() async throws {
+        let fixture = try ChatUIFixture()
+        defer { fixture.close() }
+        try fixture.settings.save(configuration: AIConfiguration(baseURL: "http://localhost:11434/v1", model: "gpt-4o",
+            apiKey: "", authentication: .none), apiKeyUpdate: nil)
+        let code = """
+        struct Player {
+            let name: String
+            var score = 0
+        }
+        var ada = Player(name: "Ada")
+        ada.score += 5  // First win
+        """
+        let answer = "Give each `Player` a starting score.\n```swift\n\(code)\n```\nNow `ada.score` is **5**."
+        fixture.session.restore(messages: [.init(role: "user", content: "How do I track a score in Swift?"),
+                                            .init(role: "assistant", content: answer)])
+        let chat = fixture.controller()
+        let main = MainContentViewController(chatController: chat)
+        let panel = StatusBarPopoverPanel(contentViewController: main)
+        defer { panel.close() }
+        main.onPreferredSizeChange = { [weak panel] in panel?.setPreferredContentSize($0) }
+        let text = try #require(uiDescendants(chat.view).compactMap { $0 as? ChatTranscriptTextView }.first)
+        try await waitForChatUI { text.string.contains(code) }
+        let layout = try #require(text.layoutManager)
+        let container = try #require(text.textContainer)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            panel.appearance = NSAppearance(named: appearance)
+            main.view.layoutSubtreeIfNeeded()
+            panel.setPreferredContentSize(main.preferredContentSize)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            text.layoutTranscript(scrollToBottom: true)
+            let range = (text.string as NSString).range(of: code)
+            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let bounds = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                .offsetBy(dx: text.textContainerOrigin.x, dy: text.textContainerOrigin.y)
+            #expect(panel.frame.width == 340)
+            #expect(text.visibleRect.contains(bounds))
+            var lines = 0
+            layout.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, _, _ in lines += 1 }
+            #expect(lines == code.split(separator: "\n").count)
+            #expect(text.copyMenuItems(at: range.location).first?.representedObject as? String == code)
+            try saveUISnapshot(panel.contentView!, name: appearance == .aqua ? "chat-preview" : "chat-preview-dark")
+        }
+    }
+
     @Test func translationSettingsKeepTheEditorAndValidationWithoutExplanatoryParagraphs() throws {
         let fixture = try ChatUIFixture()
         defer { fixture.close() }
@@ -565,7 +610,7 @@ extension ChatConversationTests {
 /// Optional local-only visual artifacts; no user history, credentials or network requests.
 @MainActor
 private func saveUISnapshot(_ view: NSView, name: String) throws {
-    guard let directory = ProcessInfo.processInfo.environment["LIGHTAIBAR_UI_SNAPSHOTS"] else { return }
+    guard let directory = ProcessInfo.processInfo.environment["MOTE_UI_SNAPSHOTS"] else { return }
     view.layoutSubtreeIfNeeded()
     let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
     view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -583,18 +628,18 @@ private final class ChatUIFixture {
     let session: ChatSession
     let processor: ChatAttachmentProcessor
     let store: ChatConversationStore
-    private let domain = "LightAIBar.ChatIntegrationUITests.\(UUID())"
+    private let domain = "Mote.ChatIntegrationUITests.\(UUID())"
     private let previous: SharedEnvironment?
 
     init(stream: ChatSession.Stream? = nil) throws {
         _ = NSApplication.shared
         previous = SharedEnvironment.shared
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent("LightAIBar-UI-\(UUID())")
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("Mote-UI-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defaults = UserDefaults(suiteName: domain)!
         settings = AISettings(defaults: defaults, keychain: UIChatCredentials())
         try settings.save(configuration: AIConfiguration(baseURL: "http://localhost:11434/v1", model: "ui-test", apiKey: "", authentication: .none), apiKeyUpdate: nil)
-        processor = try ChatAttachmentProcessor(applicationSupportDirectory: directory, bundleIdentifier: "test.LightAIBar.UI")
+        processor = try ChatAttachmentProcessor(applicationSupportDirectory: directory, bundleIdentifier: "test.Mote.UI")
         let container = try ModelContainer(for: TranslationRecord.self, ChatConversation.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         store = ChatConversationStore(context: container.mainContext, attachmentProcessor: processor)
         session = ChatSession(stream: stream ?? { _, _ in

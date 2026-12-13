@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import SwiftData
 import Testing
-@testable import LightAIBar
+@testable import Mote
 
 @Suite struct AITranslationPromptTests {
     @Test func rendersInPlaceWithoutExpandingTextTokensOrUnknownPlaceholders() throws {

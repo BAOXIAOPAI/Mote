@@ -1,7 +1,7 @@
 import AppKit
 
 @main
-struct LightAIBarApp {
+struct MoteApp {
     static func main() {
         alignInterfaceLanguageWithSystem()
         let app = NSApplication.shared

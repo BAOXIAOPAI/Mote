@@ -6,9 +6,9 @@ Apple macro plugins. The normal release build remains the Xcode project. No sour
 import argparse, json, os, pathlib, plistlib, shutil, subprocess
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORK = ROOT / 'work/build-validation'
-# Separate from the Xcode build's com.baoxiaopai.LightAIBar, so the development app
+# Separate from the Xcode build's com.baoxiaopai.Mote, so the development app
 # gets its own preferences, private development credentials and Application Support folder.
-DEV_BUNDLE_ID = 'com.baoxiaopai.LightAIBar.dev'
+DEV_BUNDLE_ID = 'com.baoxiaopai.Mote.dev'
 def run(args, **kw):
     subprocess.run([str(a) for a in args], check=True, **kw)
 def main():
@@ -26,21 +26,21 @@ def main():
         raise SystemExit('Unexpected KeyboardShortcuts revision; expected upstream 2.4.0.')
     # Start from clean copies so renamed or deleted source files never linger in the build.
     for stale in ('Sources', 'Tests'): shutil.rmtree(WORK/stale, ignore_errors=True)
-    source=WORK/'Sources/LightAIBar'
-    for file in (ROOT/'LightAIBar').rglob('*.swift'):
-        dst=source/file.relative_to(ROOT/'LightAIBar'); dst.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(file,dst)
-    tests=WORK/'Tests/LightAIBarTests'
+    source=WORK/'Sources/Mote'
+    for file in (ROOT/'Mote').rglob('*.swift'):
+        dst=source/file.relative_to(ROOT/'Mote'); dst.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(file,dst)
+    tests=WORK/'Tests/MoteTests'
     tests.mkdir(parents=True,exist_ok=True)
-    for file in (ROOT/'LightAIBarTests').glob('*.swift'):
+    for file in (ROOT/'MoteTests').glob('*.swift'):
         shutil.copy2(file,tests/file.name)
     (WORK/'Package.swift').write_text('''// swift-tools-version: 6.0
 import PackageDescription
-let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
-    products: [.executable(name: "LightAIBar", targets: ["LightAIBar"])],
+let package = Package(name: "Mote", platforms: [.macOS(.v15)],
+    products: [.executable(name: "Mote", targets: ["Mote"])],
     dependencies: [.package(path: "Dependencies/KeyboardShortcuts")],
-    targets: [.executableTarget(name: "LightAIBar", dependencies: [.product(name: "KeyboardShortcuts", package: "KeyboardShortcuts")],
+    targets: [.executableTarget(name: "Mote", dependencies: [.product(name: "KeyboardShortcuts", package: "KeyboardShortcuts")],
                                swiftSettings: [.define("MOTE_LOCAL_DEVELOPMENT")]),
-              .testTarget(name: "LightAIBarTests", dependencies: ["LightAIBar"])], swiftLanguageModes: [.v6])
+              .testTarget(name: "MoteTests", dependencies: ["Mote"])], swiftLanguageModes: [.v6])
 ''')
     environment=os.environ.copy()
     for name in ['CLANG_MODULE_CACHE_PATH','SWIFTPM_MODULECACHE_OVERRIDE']:
@@ -76,7 +76,7 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
                   '-Xlinker','-rpath','-Xlinker',libraries]
     run(command,env=environment)
     if args.package:
-        binary=WORK/'.build/debug/LightAIBar'
+        binary=WORK/'.build/debug/Mote'
         app=ROOT/'work/Mote Dev.app'
         # 不复用旧资源：严格签名也会封存残留文件，并不能证明包内容来自本次构建。
         if app.is_symlink(): raise SystemExit('Refusing to replace a symlinked development app.')
@@ -87,23 +87,23 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
             shutil.rmtree(app)
         contents=app/'Contents'; resources=contents/'Resources'; macos=contents/'MacOS'
         resources.mkdir(parents=True,exist_ok=True); macos.mkdir(parents=True,exist_ok=True)
-        shutil.copy2(binary,macos/'LightAIBar')
-        info=plistlib.loads((ROOT/'LightAIBar/Info.plist').read_bytes())
+        shutil.copy2(binary,macos/'Mote')
+        info=plistlib.loads((ROOT/'Mote/Info.plist').read_bytes())
         # Ad-hoc designated requirements contain the CDHash and cannot keep Keychain ACL
         # trust across changed builds. Opt in only this isolated package, never the Xcode app.
         info.update(MoteCredentialStorage='private-development-file-v1',
-                    CFBundleExecutable='LightAIBar', CFBundleIdentifier=DEV_BUNDLE_ID,
+                    CFBundleExecutable='Mote', CFBundleIdentifier=DEV_BUNDLE_ID,
                     CFBundleName='Mote', CFBundleDisplayName='Mote',
                     CFBundleShortVersionString='1.0.0', CFBundleVersion='2', LSMinimumSystemVersion='15.0',
-                    CFBundleLocalizations=['en','zh-Hans'], CFBundleIconFile='LightAIBar')
-        iconset=WORK/'LightAIBar.iconset'
+                    CFBundleLocalizations=['en','zh-Hans'], CFBundleIconFile='Mote')
+        iconset=WORK/'Mote.iconset'
         iconset.mkdir(exist_ok=True)
-        for icon in (ROOT/'LightAIBar/Assets.xcassets/AppIcon.appiconset').glob('*.png'):
+        for icon in (ROOT/'Mote/Assets.xcassets/AppIcon.appiconset').glob('*.png'):
             shutil.copy2(icon,iconset/icon.name)
-        run(['iconutil','-c','icns',iconset,'-o',resources/'LightAIBar.icns'])
+        run(['iconutil','-c','icns',iconset,'-o',resources/'Mote.icns'])
         (contents/'Info.plist').write_bytes(plistlib.dumps(info))
         for catalog_name in ['Localizable', 'InfoPlist']:
-            catalog=json.loads((ROOT/f'LightAIBar/{catalog_name}.xcstrings').read_text())
+            catalog=json.loads((ROOT/f'Mote/{catalog_name}.xcstrings').read_text())
             for language in ['en','zh-Hans']:
                 lines=[]
                 for key,entry in catalog['strings'].items():
@@ -113,10 +113,10 @@ let package = Package(name: "LightAIBarValidation", platforms: [.macOS(.v15)],
                 (folder/f'{catalog_name}.strings').write_text('\n'.join(lines))
         for bundle in (WORK/'.build/debug').glob('*.bundle'):
             shutil.copytree(bundle,resources/bundle.name,dirs_exist_ok=True)
-        shutil.copy2(ROOT/'LICENSE',resources/'LightAIBar-LICENSE.txt')
+        shutil.copy2(ROOT/'LICENSE',resources/'Mote-LICENSE.txt')
         shutil.copy2(dep/'license',resources/'KeyboardShortcuts-LICENSE.txt')
         run(['codesign','--force','--sign','-','--identifier',DEV_BUNDLE_ID,
-             '--entitlements',ROOT/'LightAIBar/LightAIBar.entitlements',app])
+             '--entitlements',ROOT/'Mote/Mote.entitlements',app])
         run(['codesign','--verify','--deep','--strict','--verbose=2',app])
         print('Development app:',app)
 if __name__=='__main__': main()

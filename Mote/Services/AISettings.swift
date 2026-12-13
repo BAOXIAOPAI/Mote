@@ -608,7 +608,7 @@ protocol AICredentialStore {
 
 struct AIKeychain: AICredentialStore {
     var allowsUserInteraction = true
-    let keychainService = (Bundle.main.bundleIdentifier ?? "com.baoxiaopai.LightAIBar") + ".ai-naming"
+    let keychainService = (Bundle.main.bundleIdentifier ?? "com.baoxiaopai.Mote") + ".ai-naming"
 
     func readAPIKey(account: String) throws -> String? {
         var query = keychainQuery(account: account)

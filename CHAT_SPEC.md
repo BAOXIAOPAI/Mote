@@ -115,5 +115,5 @@ Mote 是自用的 macOS 原生菜单栏工具（纯 AppKit + Swift 6，无 WebVi
 ## 五、全局工程约束
 
 - **技术栈**：纯 Swift 6（严格并发检查）+ AppKit + SwiftData，禁止引入 WebView 或第三方依赖。
-- **数据兼容**：严禁修改 `AISettings` 现有的 UserDefaults key 与 Keychain service/account 名；`TranslationRecord` 已有历史数据需平滑兼容。
-- **构建与测试**：每次改动需同步维护 `LightAIBar.xcodeproj/project.pbxproj` 与 `LightAIBar/Localizable.xcstrings`（中英文），并通过 `python3 scripts/build-local.py --test` 验证。
+- 为保持**数据兼容**，保留 `AISettings` 的 UserDefaults 键名、凭证 account 格式和已有 `TranslationRecord` 记录。正式版使用钥匙串服务 `com.baoxiaopai.Mote.ai-naming`，本地开发版使用 `com.baoxiaopai.Mote.dev` 数据目录下的私有凭证文件。
+- **构建与测试**：每次改动需同步维护 `Mote.xcodeproj/project.pbxproj` 与 `Mote/Localizable.xcstrings`（中英文），并通过 `python3 scripts/build-local.py --test` 验证。

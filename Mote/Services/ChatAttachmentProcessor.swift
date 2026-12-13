@@ -20,7 +20,7 @@ actor ChatAttachmentProcessor {
     /// 可注入 Application Support 根目录，供单元测试隔离磁盘写入。
     /// 默认与宿主的发布 / dev bundle ID 一致，不会写入原 LingoBar 的目录。
     init(applicationSupportDirectory: URL? = nil, bundleIdentifier: String? = nil) throws {
-        let bundleID = bundleIdentifier ?? Bundle.main.bundleIdentifier ?? "com.baoxiaopai.LightAIBar"
+        let bundleID = bundleIdentifier ?? Bundle.main.bundleIdentifier ?? "com.baoxiaopai.Mote"
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
         guard !bundleID.isEmpty, bundleID != ".", bundleID != "..", bundleID.utf8.count <= 255,
               bundleID.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {

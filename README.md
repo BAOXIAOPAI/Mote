@@ -24,8 +24,6 @@
 
 **Mote** 基于 [LingoBar](https://github.com/yuman07/LingoBar) 演化而来，保留了轻量便捷的菜单栏翻译体验，并围绕「高频快问」重新打磨了交互、原生 Markdown 渲染、多模态附件、语音转写与本地历史管理。Mote 与原项目使用独立的应用名、Bundle ID 和数据目录，可同时安装、互不影响。
 
-> **命名说明**：产品展示名为 **Mote**；为兼容已有构建与本地数据，工程、模块与可执行文件仍沿用 `LightAIBar`，偏好设置键、钥匙串服务名与数据目录保持不变。
-
 ## 界面预览
 
 <table>
@@ -50,7 +48,7 @@
 ### 💬 快问（Quick Ask）
 - **菜单栏即开即用**：接入任意兼容 OpenAI Chat Completions 的服务，支持流式逐段输出与整段 JSON 返回；生成中可随时停止并保留原问题，追问自动附带完整上下文。
 - **多 Profile 随时切换**：在会话工具栏即可切换已保存的配置或模型，同时保留当前对话上下文；支持 HTTPS、本机免密钥服务，以及显式开启的局域网 / Tailscale HTTP 地址。
-- **原生阅读体验**：支持原生 Markdown（标题、加粗、斜体、列表、行内代码与围栏代码块），对话区右键可一键复制单条回答或所在代码块；服务端返回的 `reasoning_content` 会以可折叠容器弱化呈现并保存在本地。
+- **原生阅读体验**：支持标题、加粗、斜体、列表与行内代码。标明语言的围栏代码块在流式输出时即可显示语法高亮，配色跟随系统深浅模式。右键可复制整块代码或单条回答。服务端返回的 `reasoning_content` 会以可折叠容器弱化呈现并保存在本地。
 - **灵活窗口尺寸**：支持在 `340pt` 与 `560pt` 宽度间一键展开/收起并记忆状态；清空对话后窗口自动收回紧凑高度。支持回车或 `⌘Return` 发送、`Shift+Return` 换行，以及重新生成最后一条回答。
 
 ### 📎 多模态图片、文件与语音
@@ -80,15 +78,15 @@
 sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 ```
 
-用 Xcode 打开 `LightAIBar.xcodeproj`，选择 `LightAIBar` scheme 后按 `⌘R` 运行；或使用命令行：
+用 Xcode 打开 `Mote.xcodeproj`，选择 `Mote` scheme 后按 `⌘R` 运行；或使用命令行：
 
 ```bash
 # 构建并运行
-xcodebuild -project LightAIBar.xcodeproj -scheme LightAIBar -configuration Debug -derivedDataPath build build
-open build/Build/Products/Debug/LightAIBar.app
+xcodebuild -project Mote.xcodeproj -scheme Mote -configuration Debug -derivedDataPath build build
+open build/Build/Products/Debug/Mote.app
 
 # 运行全部 Swift Testing 单元测试
-xcodebuild -project LightAIBar.xcodeproj -scheme LightAIBar -derivedDataPath build test
+xcodebuild -project Mote.xcodeproj -scheme Mote -derivedDataPath build test
 ```
 
 ### 方式二：无 Xcode 本地开发版（`scripts/build-local.py`）
@@ -106,7 +104,7 @@ open "work/Mote Dev.app"
 
 1. **环境依赖**：脚本需要 **Swift Playground**（借用其中的 `SwiftData`、`Previews` 和 `Foundation` 宏插件）以及 Command Line Tools 自带的 **macOS 26 SDK**（`/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk`）。首次运行会自动拉取固定版本的 `KeyboardShortcuts 2.4.0`。
 2. **测试覆盖**：单元测试基于 Swift Testing，使用内存 SwiftData 数据库、临时附件目录与模拟网络响应，覆盖快问流式分片/断流/停止/长上下文/多模态/图片压缩/PDF 解析/推理分片、语音状态机、Markdown 与代码复制、宽窗自适应、AI 翻译模板与降级等全部核心路径。
-3. **开发版凭证隔离**：开发版使用独立的 Bundle ID（`com.baoxiaopai.LightAIBar.dev`），由于 ad-hoc 签名在每次重打包后 CDHash 会变化，旧 Keychain ACL 不再信任新包，因此开发版将 API 密钥与自定义请求头保存至用户私有目录 `~/Library/Application Support/com.baoxiaopai.LightAIBar.dev/development-credentials/`（目录 `0700`、文件 `0600`、原子写入并排除系统备份），不再访问钥匙串，重打包后无需重新输入密码授权。**注意**：开发凭证文件未加密，仅受当前 macOS 用户边界保护，请勿在开发版存入生产密钥；Xcode 正式版仍使用 macOS 钥匙串。
+3. **开发版凭证隔离**：开发版使用独立的 Bundle ID（`com.baoxiaopai.Mote.dev`），由于 ad-hoc 签名在每次重打包后 CDHash 会变化，旧 Keychain ACL 不再信任新包，因此开发版将 API 密钥与自定义请求头保存至用户私有目录 `~/Library/Application Support/com.baoxiaopai.Mote.dev/development-credentials/`（目录 `0700`、文件 `0600`、原子写入并排除系统备份），不再访问钥匙串，重打包后无需重新输入密码授权。**注意**：开发凭证文件未加密，仅受当前 macOS 用户边界保护，请勿在开发版存入生产密钥；Xcode 正式版仍使用 macOS 钥匙串。
 
 </details>
 
@@ -117,12 +115,14 @@ open "work/Mote Dev.app"
 <details>
 <summary>展开查看：本机数据与配置文件路径</summary>
 
-| 内容 | 正式版路径（开发版将 `LightAIBar` 替换为 `LightAIBar.dev`） |
+正式版的 Bundle ID 为 `com.baoxiaopai.Mote`。开发版的偏好设置、历史和附件路径使用独立的 Bundle ID `com.baoxiaopai.Mote.dev`。
+
+| 内容 | 正式版存储位置 |
 | --- | --- |
-| 偏好设置 | `~/Library/Preferences/com.baoxiaopai.LightAIBar.plist` |
-| 快问与翻译历史 | `~/Library/Application Support/com.baoxiaopai.LightAIBar/default.store` |
-| 聊天图片与附件缓存 | `~/Library/Application Support/com.baoxiaopai.LightAIBar/chat-attachments/<conversationID>/<attachmentID>/` |
-| API 密钥 | 钥匙串通用密码，服务名 `com.baoxiaopai.LightAIBar.ai-naming`（开发版见上文私有目录） |
+| 偏好设置 | `~/Library/Preferences/com.baoxiaopai.Mote.plist` |
+| 快问与翻译历史 | `~/Library/Application Support/com.baoxiaopai.Mote/default.store` |
+| 聊天图片与附件缓存 | `~/Library/Application Support/com.baoxiaopai.Mote/chat-attachments/<conversationID>/<attachmentID>/` |
+| API 密钥 | 钥匙串通用密码，服务名 `com.baoxiaopai.Mote.ai-naming`（开发版见上文私有目录） |
 
 </details>
 

@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import SwiftData
 import Testing
-@testable import LightAIBar
+@testable import Mote
 
 @Suite(.serialized)
 @MainActor
@@ -38,7 +38,7 @@ struct ChatConversationTests {
     }
 
     @Test func diskStoreSurvivesReopeningAndRestoresEveryMessage() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LightAIBar-chat-tests-\(UUID())", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Mote-chat-tests-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("history.store")
@@ -60,7 +60,7 @@ struct ChatConversationTests {
     }
 
     @Test func addingChatSchemaKeepsExistingTranslationHistory() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LightAIBar-migration-tests-\(UUID())", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Mote-migration-tests-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("history.store")

@@ -1,7 +1,7 @@
 import Foundation
 import os
 import Testing
-@testable import LightAIBar
+@testable import Mote
 
 @Suite(.serialized)
 struct GoogleTranslationEngineTests {

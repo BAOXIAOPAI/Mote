@@ -28,7 +28,7 @@ final class HistoryViewController: NSViewController {
     private var modelContext: ModelContext { SharedEnvironment.shared.modelContainer.mainContext }
     private var chatStore: ChatConversationStore { ChatConversationStore(context: modelContext) }
 
-    private static let destructiveTint = NSColor(name: "LightAIBar.HistoryDestructive") { appearance in
+    private static let destructiveTint = NSColor(name: "Mote.HistoryDestructive") { appearance in
         let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         return isDark
             ? NSColor(red: 0.88, green: 0.42, blue: 0.42, alpha: 1)

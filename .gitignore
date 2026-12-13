@@ -19,7 +19,7 @@ DerivedData/
 *.xcuserdata
 xcuserdata/
 *.xcworkspace
-!LightAIBar.xcodeproj/project.xcworkspace/
+!Mote.xcodeproj/project.xcworkspace/
 *.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
 *.pbxuser
 *.mode1v3

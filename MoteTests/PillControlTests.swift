@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import LightAIBar
+@testable import Mote
 
 @MainActor
 struct PillControlTests {

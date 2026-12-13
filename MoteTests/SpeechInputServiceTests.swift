@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 import Testing
-@testable import LightAIBar
+@testable import Mote
 
 @Suite
 @MainActor

@@ -6,7 +6,7 @@ import Darwin
 /// 正式版的编译、service/account 和安全策略保持不变。
 @MainActor
 enum AICredentialStoreFactory {
-    static let developmentBundleID = "com.baoxiaopai.LightAIBar.dev"
+    static let developmentBundleID = "com.baoxiaopai.Mote.dev"
     static let storageMarker = "private-development-file-v1"
 
     static func usesDevelopmentFile(bundleID: String?, marker: String?) -> Bool {

@@ -1,12 +1,12 @@
 import AppKit
 
 extension NSAttributedString.Key {
-    static let chatMessageSource = NSAttributedString.Key("LightAIBar.chatMessageSource")
-    static let chatCodeSource = NSAttributedString.Key("LightAIBar.chatCodeSource")
-    static let chatQuestionSurface = NSAttributedString.Key("LightAIBar.chatQuestionSurface")
-    static let chatReasoningToggle = NSAttributedString.Key("LightAIBar.chatReasoningToggle")
-    static let chatReasoningSurface = NSAttributedString.Key("LightAIBar.chatReasoningSurface")
-    static let chatReasoningBlock = NSAttributedString.Key("LightAIBar.chatReasoningBlock")
+    static let chatMessageSource = NSAttributedString.Key("Mote.chatMessageSource")
+    static let chatCodeSource = NSAttributedString.Key("Mote.chatCodeSource")
+    static let chatQuestionSurface = NSAttributedString.Key("Mote.chatQuestionSurface")
+    static let chatReasoningToggle = NSAttributedString.Key("Mote.chatReasoningToggle")
+    static let chatReasoningSurface = NSAttributedString.Key("Mote.chatReasoningSurface")
+    static let chatReasoningBlock = NSAttributedString.Key("Mote.chatReasoningBlock")
 }
 
 /// Completed turns stay intact while only the streamed tail is laid out again.

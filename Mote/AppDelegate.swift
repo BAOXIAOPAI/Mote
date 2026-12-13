@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             base = URL(fileURLWithPath: NSHomeDirectory())
                 .appendingPathComponent("Library/Application Support")
         }
-        let folder = Bundle.main.bundleIdentifier ?? "com.baoxiaopai.LightAIBar"
+        let folder = Bundle.main.bundleIdentifier ?? "com.baoxiaopai.Mote"
         let dir = base.appendingPathComponent(folder, isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("default.store")

@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 extension Notification.Name {
-    static let translationHistoryDidChange = Notification.Name("LightAIBar.translationHistoryDidChange")
+    static let translationHistoryDidChange = Notification.Name("Mote.translationHistoryDidChange")
 }
 
 @MainActor

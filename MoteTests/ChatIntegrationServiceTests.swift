@@ -5,7 +5,7 @@ import Foundation
 import os
 import SwiftData
 import Testing
-@testable import LightAIBar
+@testable import Mote
 
 /// 全部文件均在临时目录生成，网络只走独立 URLProtocol；不访问 AISettings、真实密钥或真实 AI。
 @Suite(.serialized)
@@ -645,13 +645,13 @@ struct ChatIntegrationServiceTests {
 }
 
 private struct ChatIntegrationWorkspace: Sendable {
-    static let bundleID = "test.LightAIBar.ChatIntegration"
+    static let bundleID = "test.Mote.ChatIntegration"
     let url: URL
     let processor: ChatAttachmentProcessor
     let conversationID = UUID()
 
     init() throws {
-        url = FileManager().temporaryDirectory.appendingPathComponent("LightAIBar-ChatIntegration-\(UUID())", isDirectory: true)
+        url = FileManager().temporaryDirectory.appendingPathComponent("Mote-ChatIntegration-\(UUID())", isDirectory: true)
             .standardizedFileURL.resolvingSymlinksInPath()
         try FileManager().createDirectory(at: url, withIntermediateDirectories: true)
         processor = try ChatAttachmentProcessor(applicationSupportDirectory: url, bundleIdentifier: Self.bundleID)

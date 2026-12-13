@@ -36,7 +36,7 @@ func png(_ url: URL, _ px: Int) throws {
 }
 
 let root = URL(fileURLWithPath: CommandLine.arguments[1])
-let assets = root.appendingPathComponent("LightAIBar/Assets.xcassets/AppIcon.appiconset")
+let assets = root.appendingPathComponent("Mote/Assets.xcassets/AppIcon.appiconset")
 for base in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {
         let name = "icon_\(base)x\(base)\(scale == 2 ? "@2x" : "").png"
@@ -56,6 +56,6 @@ func run(_ executable: String, _ arguments: [String]) throws {
     guard process.terminationStatus == 0 else { exit(process.terminationStatus) }
 }
 let binary = temporary.appendingPathComponent("generate-icon")
-try run("/usr/bin/xcrun", ["swiftc", root.appendingPathComponent("LightAIBar/StatusBar/MoteIcon.swift").path,
+try run("/usr/bin/xcrun", ["swiftc", root.appendingPathComponent("Mote/StatusBar/MoteIcon.swift").path,
                           main.path, "-o", binary.path])
 try run(binary.path, [root.path])
